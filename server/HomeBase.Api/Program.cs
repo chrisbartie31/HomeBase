@@ -1,8 +1,11 @@
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using HomeBase.Api.Data;
 using HomeBase.Api.Features;
+using HomeBase.Api.Features.Notifications;
 using HomeBase.Api.Hubs;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -81,6 +84,14 @@ builder.Services.AddRateLimiter(options =>
 });
 
 builder.Services.AddSignalR();
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+builder.Services.AddHttpClient<IPushSender, WebPushSender>();
+builder.Services.AddScoped<NotificationJob>();
+builder.Services.AddSingleton<NotificationSchedule>();
+if (builder.Configuration.GetValue("Notifications:Enabled", true))
+    builder.Services.AddHostedService<NotificationLoop>();
 builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>();
 
 var app = builder.Build();
@@ -116,10 +127,14 @@ app.Use(async (context, next) =>
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapHealthChecks("/api/health");
+// Render and the keep-awake job call this often, so it must not wake the database.
+app.MapHealthChecks("/api/health", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/api/health/database");
 app.MapAuth();
 app.MapHousehold();
 app.MapShopping();
+app.MapReminders();
+app.MapPush();
 app.MapHub<HouseholdHub>("/hubs/household");
 
 // Unknown API paths must be a 404, not the React page.

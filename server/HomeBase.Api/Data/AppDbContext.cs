@@ -10,6 +10,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Household> Households => Set<Household>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<ShoppingItem> ShoppingItems => Set<ShoppingItem>();
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+    public DbSet<Reminder> Reminders => Set<Reminder>();
+    public DbSet<VapidKey> VapidKeys => Set<VapidKey>();
 
     // Keys that protect the sign-in cookie. Stored here so a redeploy does not sign everyone out.
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -41,5 +44,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             item.HasIndex(i => i.HouseholdId);
             item.HasOne<Household>().WithMany().HasForeignKey(i => i.HouseholdId);
         });
+
+        builder.Entity<PushDevice>(device =>
+        {
+            device.HasIndex(d => d.Endpoint).IsUnique();
+            device.HasOne<AppUser>().WithMany().HasForeignKey(d => d.UserId);
+        });
+
+        builder.Entity<Reminder>(reminder =>
+        {
+            reminder.Property(r => r.Title).HasMaxLength(120);
+            reminder.HasIndex(r => r.HouseholdId);
+            reminder.HasIndex(r => r.DueAt);
+            reminder.HasOne<Household>().WithMany().HasForeignKey(r => r.HouseholdId);
+            reminder.HasMany(r => r.Assignees).WithOne().HasForeignKey(a => a.ReminderId);
+        });
+
+        builder.Entity<ReminderAssignee>().HasKey(a => new { a.ReminderId, a.UserId });
     }
 }

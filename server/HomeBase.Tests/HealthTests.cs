@@ -8,7 +8,7 @@ public class HealthTests(AppFixture fixture)
     [Fact]
     public async Task Health_is_ok_when_the_database_is_reachable()
     {
-        var response = await fixture.Client().GetAsync("/api/health");
+        var response = await fixture.Client().GetAsync("/api/health/database");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }

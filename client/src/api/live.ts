@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react'
  * iPhones drop the connection in the background, so it also calls it on reconnect
  * and whenever the app comes back into view.
  */
-export function useLive(event: 'shoppingChanged' | 'householdChanged', onChange: () => void) {
+export function useLive(event: 'shoppingChanged' | 'householdChanged' | 'remindersChanged', onChange: () => void) {
   const latest = useRef(onChange)
 
   useEffect(() => {

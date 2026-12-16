@@ -12,7 +12,7 @@ ASP.NET Core (.NET 10) - also serves the built React app
    |
 Neon Postgres
    ^
-GitHub Actions schedule -> POST /api/jobs/run   (stage 2)
+GitHub Actions schedule -> GET /api/health      (keeps it awake; a job inside the app sends what is due)
 ```
 
 One service serves both the app and the API. That means one deployment, no CORS setup, and a same-site sign-in cookie that works reliably on iPhone.
@@ -73,7 +73,7 @@ Rules:
 | PATCH, DELETE /api/shopping/{id} | Edit, tick, remove | 1 |
 | POST, DELETE /api/push/subscription | Turn notifications on and off | 2 |
 | GET, POST /api/reminders, PATCH, DELETE /{id} | Reminders | 2 |
-| POST /api/jobs/run | Send what is due (secret header) | 2 |
+| GET /api/push/key | Public key needed to subscribe | 2 |
 | GET, POST /api/pantry, PATCH, DELETE /{id} | Pantry | 3 |
 | POST /api/pantry/{id}/to-shopping | Add to the shopping list | 3 |
 
@@ -85,12 +85,12 @@ Rules:
 
 ## 6. Notifications (stage 2)
 
-- Web Push with VAPID keys, kept in environment variables.
+- Web Push with VAPID keys, made by the app on first use and kept in the database.
 - The app asks for permission only after a tap on "Turn on" (screen 6).
 - Every push shows a visible notification, as iOS requires.
-- Each run of the job sends due reminders, and one summary of new shopping items once no item has been added for 5 minutes. The person who added them is not notified.
+- The job runs inside the app and only reads the database when something is due, so Neon can sleep. It sends due reminders, and one summary of new shopping items once no item has been added for 5 minutes. The person who added them is not notified.
 - Running the job twice must not send anything twice.
-- Scheduled GitHub Actions runs can be late. If that bothers the family, try another scheduler or a paid always-on service.
+- A GitHub Actions schedule keeps the free service awake from 06:00 to 22:00. Its runs can be late. If that bothers the family, try another scheduler or a paid always-on service.
 
 ## 7. Security
 
@@ -124,10 +124,10 @@ Each step ends with something that runs, and one or more commits.
 - [ ] 1.10 Family uses it for a week; note what annoys them
 
 ### Stage 2: reminders and notifications
-- [ ] 2.1 Service worker and push subscription
-- [ ] 2.2 Reminders API and screens (6 and 7)
-- [ ] 2.3 Job endpoint and schedule, including repeats
-- [ ] 2.4 Grouped shopping notifications (screen 8)
+- [x] 2.1 Service worker and push subscription
+- [x] 2.2 Reminders API and screens (6 and 7)
+- [x] 2.3 Background job and keep-awake schedule, including repeats
+- [x] 2.4 Grouped shopping notifications (screen 8); notifications still to check on a real iPhone
 
 ### Stage 3: pantry
 - [ ] 3.1 Pantry API and screen (9)

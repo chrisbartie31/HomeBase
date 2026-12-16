@@ -64,7 +64,7 @@ public static class AuthEndpoints
                 .Select(m => new { m.Household.Id, m.Household.Name })
                 .SingleOrDefaultAsync();
 
-            return Results.Ok(new { user.DisplayName, user.Email, household });
+            return Results.Ok(new { user.Id, user.DisplayName, user.Email, household });
         }).RequireAuthorization();
     }
 }

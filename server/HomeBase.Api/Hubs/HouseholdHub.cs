@@ -13,6 +13,7 @@ public class HouseholdHub(AppDbContext db) : Hub
 {
     public const string ShoppingChanged = "shoppingChanged";
     public const string HouseholdChanged = "householdChanged";
+    public const string RemindersChanged = "remindersChanged";
 
     public override async Task OnConnectedAsync()
     {

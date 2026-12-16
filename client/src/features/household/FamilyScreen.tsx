@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
+import { NotificationBanner } from '../notifications/NotificationBanner'
 
 type Household = {
   name: string
@@ -38,6 +39,7 @@ export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
   return (
     <main>
       <h1>Family</h1>
+      <NotificationBanner />
       {error && <p role="alert">{error}</p>}
       {household && (
         <>

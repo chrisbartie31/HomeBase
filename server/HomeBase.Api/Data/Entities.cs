@@ -38,4 +38,54 @@ public class ShoppingItem
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? CheckedAt { get; set; }
     public Guid? CheckedById { get; set; }
+
+    /// <summary>When the family was told about it. Null until then.</summary>
+    public DateTimeOffset? AnnouncedAt { get; set; }
+}
+
+/// <summary>One phone that has turned notifications on.</summary>
+public class PushDevice
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public required string Endpoint { get; set; }
+    public required string P256dh { get; set; }
+    public required string Auth { get; set; }
+}
+
+public enum Repeat { Never, Daily, Weekly, Monthly }
+
+public class Reminder
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public required string Title { get; set; }
+
+    /// <summary>The next time it is due.</summary>
+    public DateTimeOffset DueAt { get; set; }
+
+    /// <summary>The first due time. Repeats are counted from it, so the 31st does not drift to the 28th.</summary>
+    public DateTimeOffset FirstDueAt { get; set; }
+
+    public Repeat Repeat { get; set; }
+    public Guid CreatedById { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
+    public DateTimeOffset? NotifiedAt { get; set; }
+
+    /// <summary>No rows means everyone in the household.</summary>
+    public List<ReminderAssignee> Assignees { get; set; } = [];
+}
+
+public class ReminderAssignee
+{
+    public Guid ReminderId { get; set; }
+    public Guid UserId { get; set; }
+}
+
+/// <summary>The key pair that identifies this server to Apple and other push services.</summary>
+public class VapidKey
+{
+    public int Id { get; set; }
+    public required string PublicKey { get; set; }
+    public required string PrivateKey { get; set; }
 }

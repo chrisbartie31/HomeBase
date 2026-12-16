@@ -1,7 +1,8 @@
-export type Tab = 'shopping' | 'family'
+export type Tab = 'shopping' | 'reminders' | 'family'
 
 const tabs: { id: Tab; icon: string; label: string }[] = [
   { id: 'shopping', icon: '🛒', label: 'Shopping' },
+  { id: 'reminders', icon: '⏰', label: 'Reminders' },
   { id: 'family', icon: '🏠', label: 'Family' },
 ]
 

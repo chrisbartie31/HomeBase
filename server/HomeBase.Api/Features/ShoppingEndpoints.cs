@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using HomeBase.Api.Data;
+using HomeBase.Api.Features.Notifications;
 using HomeBase.Api.Hubs;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -36,7 +37,7 @@ public static class ShoppingEndpoints
             return Results.Ok(items);
         });
 
-        group.MapPost("/", async (AddRequest request, ClaimsPrincipal user, AppDbContext db, IHubContext<HouseholdHub> hub) =>
+        group.MapPost("/", async (AddRequest request, ClaimsPrincipal user, AppDbContext db, IHubContext<HouseholdHub> hub, NotificationSchedule schedule) =>
         {
             var mine = await db.MembershipOf(user);
             if (mine is null) return Common.NotFound("You are not in a household.");
@@ -52,6 +53,7 @@ public static class ShoppingEndpoints
             };
             db.ShoppingItems.Add(item);
             await db.SaveChangesAsync();
+            schedule.CheckBy(item.CreatedAt + NotificationJob.QuietTime);
             await hub.Changed(mine.HouseholdId, HouseholdHub.ShoppingChanged);
             return Results.Created($"/api/shopping/{item.Id}", new { item.Id });
         });

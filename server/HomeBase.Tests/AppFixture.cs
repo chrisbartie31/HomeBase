@@ -1,6 +1,11 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
+using HomeBase.Api.Data;
+using HomeBase.Api.Features.Notifications;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
 
 namespace HomeBase.Tests;
@@ -11,6 +16,14 @@ public class AppFixture : IAsyncLifetime
     private readonly PostgreSqlContainer _database = new PostgreSqlBuilder("postgres:17-alpine").Build();
 
     public WebApplicationFactory<Program> App { get; private set; } = null!;
+    public FakePush Push { get; } = new();
+
+    /// <summary>Runs the notification job as if it were the given time.</summary>
+    public async Task RunJob(DateTimeOffset now)
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<NotificationJob>().Run(now);
+    }
 
     public async Task InitializeAsync()
     {
@@ -23,6 +36,9 @@ public class AppFixture : IAsyncLifetime
         {
             builder.UseSetting("ConnectionStrings:Default", _database.GetConnectionString());
             builder.UseSetting("RateLimit:PerMinute", requestsPerMinute.ToString());
+            // Tests run the job themselves, and no test may call a real push service.
+            builder.UseSetting("Notifications:Enabled", "false");
+            builder.ConfigureTestServices(services => services.AddSingleton<IPushSender>(Push));
         });
 
     public async Task DisposeAsync()
@@ -47,6 +63,21 @@ public class AppFixture : IAsyncLifetime
         response.EnsureSuccessStatusCode();
         return client;
     }
+}
+
+public class FakePush : IPushSender
+{
+    public ConcurrentQueue<(string Endpoint, Notice Notice)> Sent { get; } = new();
+    public ConcurrentDictionary<string, bool> Gone { get; } = new();
+
+    public Task<SendResult> Send(PushDevice device, Notice notice, CancellationToken cancel)
+    {
+        if (Gone.ContainsKey(device.Endpoint)) return Task.FromResult(SendResult.DeviceGone);
+        Sent.Enqueue((device.Endpoint, notice));
+        return Task.FromResult(SendResult.Sent);
+    }
+
+    public List<Notice> To(string endpoint) => Sent.Where(s => s.Endpoint == endpoint).Select(s => s.Notice).ToList();
 }
 
 [CollectionDefinition("app")]
