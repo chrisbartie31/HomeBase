@@ -1,0 +1,27 @@
+:root {
+  --bg: #f7f5f0;
+  --ink: #1f2933;
+  --accent: #1f6f5c;
+  --bad: #a83232;
+  font-family: -apple-system, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: max(2rem, env(safe-area-inset-top)) 1rem;
+}
+
+.status.online {
+  color: var(--accent);
+}
+
+.status.offline {
+  color: var(--bad);
+}

@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/server/">
+    <Project Path="server/HomeBase.Api/HomeBase.Api.csproj" />
+    <Project Path="server/HomeBase.Tests/HomeBase.Tests.csproj" />
+  </Folder>
+</Solution>

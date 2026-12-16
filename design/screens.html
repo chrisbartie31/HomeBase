@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeBase screen designs</title>
+<style>
+  :root {
+    --bg: #f7f5f0; --card: #ffffff; --ink: #1f2933; --muted: #5f6b76; --line: #e6e2da;
+    --accent: #1f6f5c; --accent-soft: #e3f1ec; --warn: #9a5b00; --warn-soft: #fdf0d8;
+    --bad: #a83232; --bad-soft: #fbe6e6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", sans-serif; background: #e9e6df; color: var(--ink); padding: 32px; }
+  h1 { font-size: 28px; }
+  h2 { font-size: 20px; margin: 36px 0 16px; }
+  .intro { color: var(--muted); margin-top: 6px; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; font-size: 13px; }
+  .swatches span { display: flex; align-items: center; gap: 6px; }
+  .swatches i { width: 20px; height: 20px; border-radius: 6px; border: 1px solid #0002; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; }
+  figure { width: 300px; }
+  figcaption { font-size: 14px; margin-top: 10px; color: var(--muted); }
+  figcaption b { color: var(--ink); display: block; }
+  .phone { width: 300px; height: 620px; background: var(--bg); border: 9px solid #15191d; border-radius: 42px; overflow: hidden; display: flex; flex-direction: column; }
+  .status { display: flex; justify-content: space-between; padding: 10px 22px 4px; font-size: 12px; font-weight: 600; }
+  .screen { flex: 1; padding: 8px 16px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .title { font-size: 26px; font-weight: 700; }
+  .sub { font-size: 13px; color: var(--muted); }
+  .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); min-height: 48px; font-size: 15px; }
+  .item:last-child { border-bottom: 0; }
+  .item small { display: block; font-size: 12px; color: var(--muted); }
+  .grow { flex: 1; }
+  .box { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--accent); flex: none; display: grid; place-items: center; color: #fff; font-size: 13px; }
+  .done .box { background: var(--accent); }
+  .done .grow { text-decoration: line-through; color: var(--muted); }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; display: grid; place-items: center; flex: none; }
+  .pill { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 20px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .btn { background: var(--accent); color: #fff; border-radius: 12px; padding: 14px; text-align: center; font-weight: 600; font-size: 15px; }
+  .btn.ghost { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
+  .field { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 15px; color: var(--muted); }
+  .field.filled { color: var(--ink); }
+  .addbar { display: flex; gap: 8px; }
+  .addbar .field { flex: 1; }
+  .addbar .btn { width: 46px; padding: 0; display: grid; place-items: center; font-size: 24px; }
+  .banner { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+  .seg { display: flex; background: var(--line); border-radius: 10px; padding: 3px; font-size: 13px; }
+  .seg span { flex: 1; text-align: center; padding: 7px; border-radius: 8px; }
+  .seg .on { background: var(--card); font-weight: 600; }
+  .code { font-size: 30px; font-weight: 700; letter-spacing: .2em; text-align: center; padding: 14px; }
+  .spacer { flex: 1; }
+  .tabs { display: flex; border-top: 1px solid var(--line); background: var(--card); padding: 8px 0 18px; font-size: 11px; color: var(--muted); }
+  .tabs span { flex: 1; text-align: center; }
+  .tabs b { display: block; font-size: 18px; line-height: 22px; font-weight: 400; }
+  .tabs .on { color: var(--accent); font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>HomeBase screen designs</h1>
+<p class="intro">Designed for iPhone. Large tap targets, one main action per screen, and text that never relies on colour alone.</p>
+<div class="swatches">
+  <span><i style="background:#f7f5f0"></i>Background #F7F5F0</span>
+  <span><i style="background:#1f2933"></i>Text #1F2933</span>
+  <span><i style="background:#1f6f5c"></i>Accent #1F6F5C</span>
+  <span><i style="background:#9a5b00"></i>Running low #9A5B00</span>
+  <span><i style="background:#a83232"></i>Overdue #A83232</span>
+</div>
+
+<h2>Stage 1: joining and shopping</h2>
+<div class="row">
+
+<figure>
+  <div class="phone">
+    <div class="status"><span>09:41</span><span>Safari</span></div>
+    <div class="screen">
+      <div class="spacer"></div>
+      <div class="title">Put HomeBase on your home screen</div>
+      <div class="sub">Do this first. You will sign in inside the app.</div>
+      <div class="card">
+        <div class="item"><div class="avatar">1</div><div class="grow">Tap the Share button</div></div>
+        <div class="item"><div class="avatar">2</div><div class="grow">Choose "Add to Home Screen"</div></div>
+        <div class="item"><div class="avatar">3</div><div class="grow">Open HomeBase from its icon</div></div>
+      </div>
+      <div class="spacer"></div>
+    </div>
+  </div>
+  <figcaption><b>1. Install</b>Shown when the site is open in Safari.</figcaption>
+</figure>
+
+<figure>
+  <div class="phone">
+    <div class="status"><span>09:42</span><span>100%</span></div>
+    <div class="screen">
+      <div class="spacer"></div>
+      <div class="title">HomeBase</div>
+      <div class="sub">Your family's lists and reminders.</div>
+      <div class="field">Email</div>
+      <div class="field">Password</div>
+      <div class="btn">Sign in</div>
+      <div class="btn ghost">Create an account</div>
+      <div class="spacer"></div>
+    </div>
+  </div>
+  <figcaption><b>2. Sign in</b>You stay signed in on your own phone.</figcaption>
+</figure>
+
+<figure>
+  <div class="phone">
+    <div class="status"><span>09:43</span><span>100%</span></div>
+    <div class="screen">
+      <div class="title">Your household</div>
+      <div class="sub">Join your family, or start a new home.</div>
+      <div class="label">Have a code?</div>
+      <div class="field filled code">K7PX4M2Q</div>
+      <div class="btn">Join household</div>
+      <div class="label">New here?</div>
+      <div class="field">Household name</div>
+      <div class="btn ghost">Create household</div>
+    </div>
+  </div>
+  <figcaption><b>3. Join or create</b>A typed code, because a link would open in Safari and not in the app.</figcaption>
+</figure>
+
+<figure>
+  <div class="phone">
+    <div class="status"><span>09:45</span><span>100%</span></div>
+    <div class="screen">
+      <div class="title">Shopping</div>
+      <div class="addbar"><div class="field">Add an item</div><div class="btn">+</div></div>
+      <div class="label">To buy (4)</div>
+      <div class="card">
+        <div class="item"><div class="box"></div><div class="grow">Milk<small>2 L, added by Mom</small></div></div>
+        <div class="item"><div class="box"></div><div class="grow">Brown bread<small>2 loaves, added by Sam</small></div></div>
+        <div class="item"><div class="box"></div><div class="grow">Maize meal<small>5 kg, added by Dad</small></div></div>
+        <div class="item"><div class="box"></div><div class="grow">Dishwashing liquid<small>Added by Mom</small></div></div>
+      </div>
+      <div class="label">In the trolley (2)</div>
+      <div class="card">
+        <div class="item done"><div class="box">✓</div><div class="grow">Eggs</div></div>
+        <div class="item done"><div class="box">✓</div><div class="grow">Rooibos tea</div></div>
+      </div>
+    </div>
+    <div class="tabs"><span class="on"><b>🛒</b>Shopping</span><span><b>🥫</b>Pantry</span><span><b>⏰</b>Reminders</span><span><b>🏠</b>Family</span></div>
+  </div>
+  <figcaption><b>4. Shopping list</b>The main screen. Tap to tick, swipe to remove. Changes appear live.</figcaption>
+</figure>
+
+<figure>
+  <div class="phone">
+    <div class="status"><span>09:46</span><span>100%</span></div>
+    <div class="screen">
+      <div class="title">Family</div>
+      <div class="sub">Our home</div>
+      <div class="card">
+        <div class="item"><div class="avatar">M</div><div class="grow">Mom</div><span class="pill">Owner</span></div>
+        <div class="item"><div class="avatar">D</div><div class="grow">Dad</div></div>
+        <div class="item"><div class="avatar">S</div><div class="grow">Sam</div></div>
+      </div>
+      <div class="label">Invite code</div>
+      <div class="card code">K7PX4M2Q</div>
+      <div class="btn ghost">Make a new code</div>
+      <div class="spacer"></div>
+      <div class="btn ghost">Sign out</div>
+    </div>
+    <div class="tabs"><span><b>🛒</b>Shopping</span><span><b>🥫</b>Pantry</span><span><b>⏰</b>Reminders</span><span class="on"><b>🏠</b>Family</span></div>
+  </div>
+  <figcaption><b>5. Family</b>Who is in the home, and how to invite. Only the owner sees "Make a new code".</figcaption>
+</figure>
+</div>
+
+<h2>Stage 2: reminders and notifications</h2>
+<div class="row">
+
+<figure>
+  <div class="phone">
+    <div class="status"><span>09:50</span><span>100%</span></div>
+    <div class="screen">
+      <div class="title">Reminders</div>
+      <div class="banner"><b>Turn on notifications</b><br>So reminders and list changes reach this phone.</div>
+      <div class="btn">Turn on</div>
+      <div class="seg"><span class="on">Mine</span><span>Everyone</span></div>
+      <div class="card">
+        <div class="item"><div class="box"></div><div class="grow">Buy prepaid electricity<small>Yesterday, 18:00</small></div><span class="pill bad">Overdue</span></div>
+        <div class="item"><div class="box"></div><div class="grow">Take bins out<small>Today, 19:00, weekly</small></div><span class="pill">Today</span></div>
+        <div class="item"><div class="box"></div><div class="grow">Renew car licence disc<small>31 January</small></div></div>
+      </div>
+      <div class="spacer"></div>
+      <div class="btn">New reminder</div>
+    </div>
+    <div class="tabs"><span><b>🛒</b>Shopping</span><span><b>🥫</b>Pantry</span><span class="on"><b>⏰</b>Reminders</span><span><b>🏠</b>Family</span></div>
+  </div>
+  <figcaption><b>6. Reminders</b>The banner shows until notifications are on.</figcaption>
+</figure>
+
+<figure>
+  <div class="phone">
+    <div class="status"><span>09:51</span><span>100%</span></div>
+    <div class="screen">
+      <div class="title">New reminder</div>
+      <div class="field filled">Take bins out</div>
+      <div class="label">For</div>
+      <div class="seg"><span>Me</span><span class="on">Everyone</span><span>Choose</span></div>
+      <div class="label">When</div>
+      <div class="card">
+        <div class="item"><div class="grow">Date</div>Wed, 16 Dec</div>
+        <div class="item"><div class="grow">Time</div>19:00</div>
+      </div>
+      <div class="label">Repeat</div>
+      <div class="seg"><span>Never</span><span>Daily</span><span class="on">Weekly</span><span>Monthly</span></div>
+      <div class="spacer"></div>
+      <div class="btn">Save reminder</div>
+      <div class="btn ghost">Cancel</div>
+    </div>
+  </div>
+  <figcaption><b>7. New reminder</b>Four choices, all visible without scrolling.</figcaption>
+</figure>
+
+<figure>
+  <div class="phone" style="background:#2b3a44;color:#fff">
+    <div class="status"><span></span><span>100%</span></div>
+    <div class="screen">
+      <div style="text-align:center;font-size:56px;font-weight:300;margin:30px 0">19:00</div>
+      <div class="card" style="padding:12px;color:#1f2933;font-size:14px"><b>HomeBase</b><br>Reminder: Take bins out</div>
+      <div class="card" style="padding:12px;color:#1f2933;font-size:14px"><b>HomeBase</b><br>Mom added 6 items: milk, bread, eggs and 3 more</div>
+    </div>
+  </div>
+  <figcaption><b>8. Notifications</b>List additions arrive as one grouped alert.</figcaption>
+</figure>
+</div>
+
+<h2>Stage 3: pantry</h2>
+<div class="row">
+<figure>
+  <div class="phone">
+    <div class="status"><span>09:55</span><span>100%</span></div>
+    <div class="screen">
+      <div class="title">Pantry</div>
+      <div class="addbar"><div class="field">Add to pantry</div><div class="btn">+</div></div>
+      <div class="label">Needs attention</div>
+      <div class="card">
+        <div class="item"><div class="grow">Sugar<small>Tap to add to shopping</small></div><span class="pill bad">Out</span></div>
+        <div class="item"><div class="grow">Cooking oil<small>Tap to add to shopping</small></div><span class="pill warn">Low</span></div>
+      </div>
+      <div class="label">In stock</div>
+      <div class="card">
+        <div class="item"><div class="grow">Rice</div><span class="pill">Full</span></div>
+        <div class="item"><div class="grow">Pasta</div><span class="pill">Full</span></div>
+        <div class="item"><div class="grow">Tinned tomatoes</div><span class="pill">Full</span></div>
+      </div>
+    </div>
+    <div class="tabs"><span><b>🛒</b>Shopping</span><span class="on"><b>🥫</b>Pantry</span><span><b>⏰</b>Reminders</span><span><b>🏠</b>Family</span></div>
+  </div>
+  <figcaption><b>9. Pantry</b>Three levels only, so it is quick to keep up to date.</figcaption>
+</figure>
+</div>
+</body>
+</html>
