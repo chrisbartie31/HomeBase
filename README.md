@@ -14,6 +14,7 @@ A home app for the whole family: a shared shopping list and pantry, reminders, a
 
 - [Screen designs](design/screens.html)
 - [Coding plan](docs/PLAN.md)
+- [Putting it online](docs/DEPLOY.md)
 
 ## Why a PWA
 

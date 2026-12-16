@@ -112,15 +112,15 @@ Rules:
 Each step ends with something that runs, and one or more commits.
 
 ### Stage 1: shared shopping list
-- [ ] 1.1 Create the API, React app, local Postgres and a health check
-- [ ] 1.2 Add CI
+- [x] 1.1 Create the API, React app, local Postgres and a health check
+- [x] 1.2 Add CI
 - [ ] 1.3 Put the empty app on Render and add it to an iPhone home screen
-- [ ] 1.4 Register, sign in, sign out (screen 2)
-- [ ] 1.5 Create and join a household (screens 3 and 5)
-- [ ] 1.6 Shopping list API, with a test that one household cannot reach another's items
-- [ ] 1.7 Shopping list screen (screen 4)
-- [ ] 1.8 Live updates with SignalR
-- [ ] 1.9 Install instructions, app icon (screen 1)
+- [x] 1.4 Register, sign in, sign out (screen 2)
+- [x] 1.5 Create and join a household (screens 3 and 5)
+- [x] 1.6 Shopping list API, with a test that one household cannot reach another's items
+- [x] 1.7 Shopping list screen (screen 4)
+- [x] 1.8 Live updates with SignalR
+- [x] 1.9 Install instructions, app icon (screen 1); still to check on a real iPhone
 - [ ] 1.10 Family uses it for a week; note what annoys them
 
 ### Stage 2: reminders and notifications

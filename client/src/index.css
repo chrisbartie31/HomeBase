@@ -1,27 +1,91 @@
 :root {
   --bg: #f7f5f0;
+  --card: #ffffff;
   --ink: #1f2933;
+  --muted: #5f6b76;
+  --line: #e6e2da;
   --accent: #1f6f5c;
+  --accent-soft: #e3f1ec;
   --bad: #a83232;
   font-family: -apple-system, 'Segoe UI', sans-serif;
   background: var(--bg);
   color: var(--ink);
 }
 
-body {
-  margin: 0;
-}
+* { box-sizing: border-box; }
+body { margin: 0; }
 
 main {
   max-width: 28rem;
   margin: 0 auto;
-  padding: max(2rem, env(safe-area-inset-top)) 1rem;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1rem calc(6rem + env(safe-area-inset-bottom));
 }
 
-.status.online {
-  color: var(--accent);
+h1 { margin: 0 0 0.5rem; }
+h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 1.25rem 0 0.5rem; }
+.muted { color: var(--muted); }
+[role='alert'] { color: var(--bad); }
+
+form { display: flex; flex-direction: column; gap: 0.75rem; margin: 1rem 0; }
+label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; }
+
+/* 16px or more, or iPhones zoom in when a field is tapped. */
+input, button { font: inherit; font-size: 1rem; }
+input {
+  min-height: 3rem;
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+  color: inherit;
 }
 
-.status.offline {
-  color: var(--bad);
+button { cursor: pointer; }
+.button {
+  min-height: 3rem;
+  width: 100%;
+  border: 1.5px solid var(--accent);
+  border-radius: 0.75rem;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
 }
+.button.ghost { background: transparent; color: var(--accent); }
+.button:disabled { opacity: 0.6; }
+.link { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 0.75rem 0; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 0.875rem; padding: 0; margin: 0 0 0.75rem; }
+ul.card { list-style: none; }
+.steps { padding: 1rem 1rem 1rem 2.25rem; line-height: 2.2; }
+.code { font-size: 1.75rem; font-weight: 700; letter-spacing: 0.2em; text-align: center; text-transform: uppercase; }
+p.code { padding: 1rem; }
+.row { display: flex; align-items: center; gap: 0.75rem; min-height: 3.25rem; padding: 0 0.75rem; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pill { font-size: 0.75rem; font-weight: 600; padding: 0.25rem 0.6rem; border-radius: 1rem; background: var(--accent-soft); color: var(--accent); }
+
+.add { flex-direction: row; gap: 0.5rem; }
+.add .qty { width: 5rem; flex: none; }
+.add .button { width: 3rem; flex: none; margin: 0; font-size: 1.5rem; }
+
+.tick { flex-direction: row; align-items: center; gap: 0.75rem; padding: 0.5rem 0; font-size: 1rem; }
+.tick input { appearance: none; flex: none; width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; border: 2px solid var(--accent); border-radius: 50%; }
+.tick input:checked { background: var(--accent); }
+.tick input:checked::after { content: '✓'; display: block; color: #fff; font-size: 0.875rem; line-height: 1.25rem; text-align: center; }
+.tick small { display: block; color: var(--muted); }
+.done .name { text-decoration: line-through; color: var(--muted); }
+.remove { width: 2.75rem; height: 2.75rem; border: 0; background: none; color: var(--muted); font-size: 1.5rem; }
+
+.tabs {
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; min-height: 3.5rem; border: 0; background: none; color: var(--muted); font-size: 0.75rem; padding: 0.4rem; }
+.tabs button span { font-size: 1.25rem; }
+.tabs button[aria-current] { color: var(--accent); font-weight: 700; }
