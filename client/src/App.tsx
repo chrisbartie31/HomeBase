@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, message } from './api/client'
 import { TabBar, type Tab } from './components/TabBar'
+import { UndoToast } from './components/UndoToast'
 import { AuthScreen } from './features/auth/AuthScreen'
 import { FamilyScreen } from './features/household/FamilyScreen'
 import { JoinScreen } from './features/household/JoinScreen'
@@ -92,6 +93,7 @@ export default function App() {
       {tab === 'shopping' && <ShoppingScreen />}
       {tab === 'reminders' && <RemindersScreen myId={state.me.id} />}
       {tab === 'family' && <FamilyScreen onSignOut={signOut} />}
+      <UndoToast />
       <TabBar current={tab} onChange={setTab} />
     </>
   )

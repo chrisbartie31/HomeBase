@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
+import { SkeletonList } from '../../components/Skeleton'
+import { removeWithUndo, useRemovals } from '../../components/undo'
 
 export type Item = { id: string; name: string; quantity: string | null; addedBy: string; checked: boolean }
 
@@ -10,6 +12,7 @@ export function ShoppingScreen() {
   const [name, setName] = useState('')
   const [quantity, setQuantity] = useState('')
   const newest = useRef(0)
+  const { hidden } = useRemovals()
 
   const load = useCallback(() => {
     // Replies can arrive out of order; only the latest request may update the list.
@@ -43,9 +46,15 @@ export function ShoppingScreen() {
   async function add(event: FormEvent) {
     event.preventDefault()
     if (!name.trim()) return
-    if (await change('/api/shopping', 'POST', { name, quantity })) {
-      setName('')
-      setQuantity('')
+    const [typedName, typedQuantity] = [name, quantity]
+    // Show it in the list and clear the form straight away; put both back if saving fails.
+    const temporary: Item = { id: `tmp-${Date.now()}`, name: typedName.trim(), quantity: typedQuantity.trim() || null, addedBy: 'you', checked: false }
+    setItems((current) => [...(current ?? []), temporary])
+    setName('')
+    setQuantity('')
+    if (!(await change('/api/shopping', 'POST', { name: typedName, quantity: typedQuantity }))) {
+      setName(typedName)
+      setQuantity(typedQuantity)
     }
   }
 
@@ -55,15 +64,16 @@ export function ShoppingScreen() {
     void change(`/api/shopping/${item.id}`, 'PATCH', { checked: !item.checked })
   }
 
-  const toBuy = items?.filter((i) => !i.checked) ?? []
-  const inTrolley = items?.filter((i) => i.checked) ?? []
+  const visible = items?.filter((i) => !hidden.has(i.id))
+  const toBuy = visible?.filter((i) => !i.checked) ?? []
+  const inTrolley = visible?.filter((i) => i.checked) ?? []
 
   const list = (entries: Item[]) => (
     <ul className="card">
       {entries.map((item) => (
         <li key={item.id} className={item.checked ? 'row done' : 'row'}>
           <label className="tick grow">
-            <input type="checkbox" checked={item.checked} onChange={() => toggle(item)} />
+            <input type="checkbox" checked={item.checked} disabled={item.id.startsWith('tmp-')} onChange={() => toggle(item)} />
             <span>
               <span className="name">{item.name}</span>
               <small>{[item.quantity, `added by ${item.addedBy}`].filter(Boolean).join(', ')}</small>
@@ -72,7 +82,7 @@ export function ShoppingScreen() {
           <button
             className="remove"
             aria-label={`Remove ${item.name}`}
-            onClick={() => change(`/api/shopping/${item.id}`, 'DELETE')}
+            onClick={() => removeWithUndo(item.id, item.name, () => change(`/api/shopping/${item.id}`, 'DELETE'))}
           >
             ×
           </button>
@@ -92,7 +102,8 @@ export function ShoppingScreen() {
         </button>
       </form>
       {error && <p role="alert">{error}</p>}
-      {items?.length === 0 && <p className="muted">Nothing to buy. Add the first item above.</p>}
+      {!items && <SkeletonList />}
+      {visible?.length === 0 && <p className="muted">Nothing to buy. Add the first item above.</p>}
       {toBuy.length > 0 && (
         <>
           <h2>To buy ({toBuy.length})</h2>

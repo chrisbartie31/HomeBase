@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
+import { SkeletonList } from '../../components/Skeleton'
+import { removeWithUndo, useRemovals } from '../../components/undo'
 import { NotificationBanner } from '../notifications/NotificationBanner'
 import { NewReminder, type Member } from './NewReminder'
 import { whenLabel } from './when'
@@ -13,6 +15,7 @@ export function RemindersScreen({ myId }: { myId: string }) {
   const [everyone, setEveryone] = useState(false)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
+  const { hidden } = useRemovals()
 
   const load = useCallback(() => {
     Promise.all([api<Reminder[]>('/api/reminders'), api<{ members: Member[] }>('/api/household')]).then(
@@ -49,7 +52,7 @@ export function RemindersScreen({ myId }: { myId: string }) {
       />
     )
 
-  const shown = reminders?.filter((r) => everyone || r.assigneeIds.length === 0 || r.assigneeIds.includes(myId))
+  const shown = reminders?.filter((r) => !hidden.has(r.id)).filter((r) => everyone || r.assigneeIds.length === 0 || r.assigneeIds.includes(myId))
 
   const forWhom = (reminder: Reminder) =>
     reminder.assigneeIds.length === 0
@@ -75,6 +78,7 @@ export function RemindersScreen({ myId }: { myId: string }) {
         New reminder
       </button>
       {error && <p role="alert">{error}</p>}
+      {!reminders && <SkeletonList />}
       {shown?.length === 0 && <p className="muted">Nothing to remember right now.</p>}
       {shown && shown.length > 0 && (
         <ul className="card">
@@ -87,7 +91,11 @@ export function RemindersScreen({ myId }: { myId: string }) {
                   <button
                     className="circle"
                     aria-label={`Done: ${reminder.title}`}
-                    onClick={() => change(reminder.id, 'PATCH', { done: true })}
+                    onClick={() => {
+                      // Disappears straight away; the reload puts it back if saving failed.
+                      setReminders((current) => current?.filter((r) => r.id !== reminder.id))
+                      void change(reminder.id, 'PATCH', { done: true })
+                    }}
                   />
                 )}
                 <span className="grow text">
@@ -101,9 +109,7 @@ export function RemindersScreen({ myId }: { myId: string }) {
                 <button
                   className="remove"
                   aria-label={`Remove ${reminder.title}`}
-                  onClick={() => {
-                    if (confirm(`Remove "${reminder.title}" for everyone?`)) void change(reminder.id, 'DELETE')
-                  }}
+                  onClick={() => removeWithUndo(reminder.id, reminder.title, () => change(reminder.id, 'DELETE'))}
                 >
                   ×
                 </button>

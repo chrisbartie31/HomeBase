@@ -111,3 +111,21 @@ input[type='date'], input[type='time'] { appearance: none; min-width: 0; }
 .splash p { margin: 0; color: #6b6b66; }
 @keyframes breathe { 50% { transform: scale(1.06); opacity: 0.85; } }
 @media (prefers-reduced-motion: reduce) { .splash img { animation: none; } }
+
+/* Placeholders while lists load */
+.bone { display: block; background: linear-gradient(90deg, var(--line) 25%, #f1eee8 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 0.4rem; }
+.bone.dot { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; }
+.bone.line { height: 0.9rem; margin: 0.3rem 0; }
+.bone.line.short { width: 35%; height: 0.7rem; }
+.skeleton { min-height: 3.75rem; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
+
+/* Undo toast, sitting above the tab bar */
+.toast { position: fixed; left: 0.75rem; right: 0.75rem; bottom: calc(4.5rem + env(safe-area-inset-bottom)); max-width: 26rem; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0 0.5rem 0 1rem; min-height: 3rem; border-radius: 0.75rem; background: var(--ink); color: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / 25%); }
+.toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast button { flex: none; min-width: 3.5rem; min-height: 2.75rem; border: 0; background: none; color: #9fe0cc; font-weight: 700; }
+
+/* Bigger touch area than the small round button you see */
+.circle { position: relative; }
+.circle::before { content: ''; position: absolute; inset: -0.75rem; }
