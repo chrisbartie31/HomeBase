@@ -1,3 +1,65 @@
+// Keeps a copy of the app on the phone so it opens at once, even while the
+// server is still waking up. Only the app itself is kept, never data.
+const CACHE = 'homebase-shell-v1'
+
+async function saveShell() {
+  const cache = await caches.open(CACHE)
+  const page = await fetch('/', { cache: 'reload' })
+  if (!page.ok) return
+  const html = await page.clone().text()
+  await cache.put('/', page)
+  const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1])
+  await Promise.all(files.map((file) => cache.add(file).catch(() => {})))
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(saveShell().catch(() => {}).then(() => self.skipWaiting()))
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  )
+})
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+  const url = new URL(request.url)
+  if (request.method !== 'GET' || url.origin !== location.origin) return
+
+  // Opening the app: show the saved copy now, and refresh it for next time.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      caches.open(CACHE).then(async (cache) => {
+        const saved = await cache.match('/')
+        const fresh = saveShell().catch(() => {})
+        if (saved) {
+          event.waitUntil(fresh)
+          return saved
+        }
+        return fetch(request)
+      }),
+    )
+    return
+  }
+
+  // Built files have a new name whenever they change, so a saved one is always right.
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(CACHE).then(async (cache) => {
+        const saved = await cache.match(request)
+        if (saved) return saved
+        const response = await fetch(request)
+        if (response.ok) cache.put(request, response.clone())
+        return response
+      }),
+    )
+  }
+})
+
 // Shows notifications, even when HomeBase is closed.
 self.addEventListener('push', (event) => {
   const notice = event.data ? event.data.json() : {}

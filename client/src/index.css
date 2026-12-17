@@ -104,3 +104,10 @@ form h2 { margin: 0.25rem 0 -0.25rem; }
 .circle { flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 2px solid var(--accent); background: none; }
 .pill.bad { background: #fbe6e6; color: var(--bad); }
 input[type='date'], input[type='time'] { appearance: none; min-width: 0; }
+
+.splash { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; text-align: center; }
+.splash img { border-radius: 22%; animation: breathe 1.8s ease-in-out infinite; }
+.splash h1 { margin: 0.5rem 0 0; }
+.splash p { margin: 0; color: #6b6b66; }
+@keyframes breathe { 50% { transform: scale(1.06); opacity: 0.85; } }
+@media (prefers-reduced-motion: reduce) { .splash img { animation: none; } }

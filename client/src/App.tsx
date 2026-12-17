@@ -10,7 +10,19 @@ import { turnOff } from './features/notifications/push'
 import { RemindersScreen } from './features/reminders/RemindersScreen'
 import { ShoppingScreen } from './features/shopping/ShoppingScreen'
 
-type Me = { id: string; displayName: string; household: { name: string } | null }
+const WAKE_LIMIT_MS = 90_000
+
+function Splash() {
+  return (
+    <main className="splash" aria-busy="true">
+      <img src="/icon-192.png" alt="" width="96" height="96" />
+      <h1>HomeBase</h1>
+      <p role="status">Getting things ready…</p>
+    </main>
+  )
+}
+
+type Me ={ id: string; displayName: string; household: { name: string } | null }
 type State = { kind: 'loading' } | { kind: 'signedOut' } | { kind: 'signedIn'; me: Me } | { kind: 'failed'; error: string }
 
 export default function App() {
@@ -22,15 +34,26 @@ export default function App() {
   const [showInstall, setShowInstall] = useState(needsInstall)
 
   const refresh = useCallback(() => {
-    api<Me>('/api/me').then(
-      (me) => setState({ kind: 'signedIn', me }),
-      (e) =>
-        setState(
-          e instanceof ApiError && e.status === 401
-            ? { kind: 'signedOut' }
-            : { kind: 'failed', error: message(e) },
-        ),
-    )
+    let cancelled = false
+    const started = Date.now()
+
+    const load = () =>
+      api<Me>('/api/me').then(
+        (me) => !cancelled && setState({ kind: 'signedIn', me }),
+        (e) => {
+          if (cancelled) return
+          if (e instanceof ApiError && e.status === 401) return setState({ kind: 'signedOut' })
+          // The free server sleeps when idle. Keep trying for a minute while it wakes.
+          const waking = e instanceof ApiError && (e.status === 0 || e.status >= 500)
+          if (waking && Date.now() - started < WAKE_LIMIT_MS) return void setTimeout(load, 3000)
+          setState({ kind: 'failed', error: message(e) })
+        },
+      )
+
+    load()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(refresh, [refresh])
@@ -51,7 +74,7 @@ export default function App() {
   }
 
   if (showInstall) return <InstallScreen onSkip={() => setShowInstall(false)} />
-  if (state.kind === 'loading') return <main aria-busy="true">Loading…</main>
+  if (state.kind === 'loading') return <Splash />
   if (state.kind === 'failed')
     return (
       <main>
