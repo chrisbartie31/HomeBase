@@ -75,6 +75,14 @@ p.code { padding: 1rem; }
 .add .qty { width: 5rem; flex: none; }
 .add .button { width: 3rem; flex: none; margin: 0; font-size: 1.5rem; }
 
+.suggestions { margin-top: -0.5rem; overflow: hidden; }
+.suggestions li { border-bottom: 1px solid var(--line); }
+.suggestions li:last-child { border-bottom: 0; }
+.suggestions button { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 3rem; padding: 0.5rem 0.75rem; border: 0; background: none; color: inherit; text-align: left; }
+.suggestions button:active { background: var(--accent-soft); }
+.suggestions small { color: var(--muted); }
+.suggestions [aria-hidden] { color: var(--accent); font-size: 1.5rem; font-weight: 600; }
+
 .tick { flex-direction: row; align-items: center; gap: 0.75rem; padding: 0.5rem 0; font-size: 1rem; }
 .tick input { appearance: none; flex: none; width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; border: 2px solid var(--accent); border-radius: 50%; }
 .tick input:checked { background: var(--accent); }

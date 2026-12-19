@@ -10,6 +10,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Household> Households => Set<Household>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<ShoppingItem> ShoppingItems => Set<ShoppingItem>();
+    public DbSet<ShoppingName> ShoppingNames => Set<ShoppingName>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<VapidKey> VapidKeys => Set<VapidKey>();
@@ -43,6 +44,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             item.Property(i => i.Quantity).HasMaxLength(50);
             item.HasIndex(i => i.HouseholdId);
             item.HasOne<Household>().WithMany().HasForeignKey(i => i.HouseholdId);
+        });
+
+        builder.Entity<ShoppingName>(name =>
+        {
+            name.HasKey(n => new { n.HouseholdId, n.NameKey });
+            name.Property(n => n.NameKey).HasMaxLength(100);
+            name.Property(n => n.Name).HasMaxLength(100);
+            name.Property(n => n.Quantity).HasMaxLength(50);
+            name.HasOne<Household>().WithMany().HasForeignKey(n => n.HouseholdId);
         });
 
         builder.Entity<PushDevice>(device =>

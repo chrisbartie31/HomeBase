@@ -43,6 +43,27 @@ public class ShoppingItem
     public DateTimeOffset? AnnouncedAt { get; set; }
 }
 
+/// <summary>
+/// A name the household has put on the list before, kept after the item is removed
+/// so it can be suggested again.
+/// </summary>
+public class ShoppingName
+{
+    public Guid HouseholdId { get; set; }
+
+    /// <summary>The name in lower case, so "Milk" and "milk" are one entry.</summary>
+    public required string NameKey { get; set; }
+
+    /// <summary>As it was last typed.</summary>
+    public required string Name { get; set; }
+
+    /// <summary>The last quantity given for it, if any.</summary>
+    public string? Quantity { get; set; }
+
+    public int TimesAdded { get; set; }
+    public DateTimeOffset LastAddedAt { get; set; }
+}
+
 /// <summary>One phone that has turned notifications on.</summary>
 public class PushDevice
 {

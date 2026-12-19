@@ -265,6 +265,35 @@ namespace HomeBase.Api.Data.Migrations
                     b.ToTable("ShoppingItems");
                 });
 
+            modelBuilder.Entity("HomeBase.Api.Data.ShoppingName", b =>
+                {
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NameKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("LastAddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Quantity")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("TimesAdded")
+                        .HasColumnType("integer");
+
+                    b.HasKey("HouseholdId", "NameKey");
+
+                    b.ToTable("ShoppingNames");
+                });
+
             modelBuilder.Entity("HomeBase.Api.Data.VapidKey", b =>
                 {
                     b.Property<int>("Id")
@@ -430,6 +459,15 @@ namespace HomeBase.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("AddedBy");
+                });
+
+            modelBuilder.Entity("HomeBase.Api.Data.ShoppingName", b =>
+                {
+                    b.HasOne("HomeBase.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>

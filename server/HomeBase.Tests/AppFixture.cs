@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace HomeBase.Tests;
@@ -40,6 +41,10 @@ public class AppFixture : IAsyncLifetime
             builder.UseSetting("Notifications:Enabled", "false");
             builder.ConfigureTestServices(services => services.AddSingleton<IPushSender>(Push));
         });
+
+    /// <summary>A second, empty database on the same Postgres, for trying out a migration.</summary>
+    public string EmptyDatabase(string name) =>
+        new NpgsqlConnectionStringBuilder(_database.GetConnectionString()) { Database = name }.ConnectionString;
 
     public async Task DisposeAsync()
     {

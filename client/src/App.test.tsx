@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App'
 import { whenLabel } from './features/reminders/when'
@@ -123,10 +123,51 @@ test('forgets everything saved on sign out', async () => {
   expect(await screen.findByText('Milk')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Family' }))
   expect(await screen.findByText('ABC')).toBeTruthy()
-  expect(localStorage.length).toBe(3)
+  expect(localStorage.length).toBe(4)
 
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
   expect(localStorage.length).toBe(0)
+})
+
+const added = [
+  { name: 'Oat milk', quantity: null },
+  { name: 'Milk', quantity: '2 L' },
+  { name: 'Mince', quantity: null },
+  { name: 'Bread', quantity: null },
+]
+
+test('suggests saved names while the server is waking, leaving out what is listed', () => {
+  localStorage.setItem('homebase:me', JSON.stringify(signedIn))
+  localStorage.setItem('homebase:shopping', JSON.stringify([{ ...milk[0], name: 'mince' }]))
+  localStorage.setItem('homebase:suggestions', JSON.stringify(added))
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+  render(<App />)
+  expect(screen.queryByRole('list', { name: 'Suggestions' })).toBeNull()
+
+  fireEvent.change(screen.getByLabelText('Item'), { target: { value: 'Mi' } })
+
+  const offered = within(screen.getByRole('list', { name: 'Suggestions' })).getAllByRole('button')
+  expect(offered.map((b) => b.textContent)).toEqual(['Milk2 L+', 'Oat milk+'])
+})
+
+test('adds a suggestion with its usual quantity in one tap', async () => {
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/me') return json(signedIn)
+    if (path === '/api/shopping/suggestions') return json(added)
+    if (init?.method === 'POST') return json({ id: '2' }, 201)
+    return json([])
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+
+  fireEvent.change(await screen.findByLabelText('Item'), { target: { value: 'mil' } })
+  fireEvent.click(await screen.findByRole('button', { name: /^Milk/ }))
+
+  expect((screen.getByLabelText('Item') as HTMLInputElement).value).toBe('')
+  await waitFor(() => {
+    const sent = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(sent![1]!.body as string)).toEqual({ name: 'Milk', quantity: '2 L' })
+  })
 })

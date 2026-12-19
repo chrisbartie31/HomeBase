@@ -4,6 +4,7 @@ import { useLive } from '../../api/live'
 import { readSaved, saver } from '../../api/saved'
 import { SkeletonList } from '../../components/Skeleton'
 import { removeWithUndo, useRemovals } from '../../components/undo'
+import { matching, useSuggestions } from './suggestions'
 
 export type Item = { id: string; name: string; quantity: string | null; addedBy: string; checked: boolean }
 
@@ -14,6 +15,7 @@ export function ShoppingScreen() {
   const [quantity, setQuantity] = useState('')
   const newest = useRef(0)
   const { hidden } = useRemovals()
+  const [known, loadSuggestions] = useSuggestions()
 
   const load = useCallback(() => {
     // Replies can arrive out of order; only the latest request may update the list.
@@ -31,7 +33,10 @@ export function ShoppingScreen() {
   }, [])
 
   useEffect(load, [load])
-  useLive('shoppingChanged', load)
+  useLive('shoppingChanged', () => {
+    load()
+    loadSuggestions()
+  })
 
   async function change(path: string, method: string, body?: unknown) {
     try {
@@ -46,19 +51,25 @@ export function ShoppingScreen() {
     }
   }
 
-  async function add(event: FormEvent) {
-    event.preventDefault()
-    if (!name.trim()) return
+  async function add(newName: string, newQuantity: string) {
+    if (!newName.trim()) return
     const [typedName, typedQuantity] = [name, quantity]
     // Show it in the list and clear the form straight away; put both back if saving fails.
-    const temporary: Item = { id: `tmp-${Date.now()}`, name: typedName.trim(), quantity: typedQuantity.trim() || null, addedBy: 'you', checked: false }
+    const temporary: Item = { id: `tmp-${Date.now()}`, name: newName.trim(), quantity: newQuantity.trim() || null, addedBy: 'you', checked: false }
     setItems((current) => [...(current ?? []), temporary])
     setName('')
     setQuantity('')
-    if (!(await change('/api/shopping', 'POST', { name: typedName, quantity: typedQuantity }))) {
+    if (await change('/api/shopping', 'POST', { name: newName, quantity: newQuantity })) {
+      loadSuggestions()
+    } else {
       setName(typedName)
       setQuantity(typedQuantity)
     }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    void add(name, quantity)
   }
 
   function toggle(item: Item) {
@@ -70,6 +81,7 @@ export function ShoppingScreen() {
   const visible = items?.filter((i) => !hidden.has(i.id))
   const toBuy = visible?.filter((i) => !i.checked) ?? []
   const inTrolley = visible?.filter((i) => i.checked) ?? []
+  const suggestions = matching(known, name, visible ?? [])
 
   const list = (entries: Item[]) => (
     <ul className="card">
@@ -97,13 +109,31 @@ export function ShoppingScreen() {
   return (
     <main>
       <h1>Shopping</h1>
-      <form className="add" onSubmit={add}>
+      <form className="add" onSubmit={submit}>
         <input aria-label="Item" placeholder="Add an item" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
         <input aria-label="Quantity" placeholder="Qty" className="qty" value={quantity} maxLength={50} onChange={(e) => setQuantity(e.target.value)} />
         <button className="button" aria-label="Add">
           +
         </button>
       </form>
+      {suggestions.length > 0 && (
+        <ul className="card suggestions" aria-label="Suggestions">
+          {suggestions.map((s) => (
+            <li key={s.name}>
+              <button
+                type="button"
+                // Keeps the keyboard open for the next item.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void add(s.name, quantity.trim() || s.quantity || '')}
+              >
+                <span className="grow">{s.name}</span>
+                <small>{quantity.trim() || s.quantity}</small>
+                <span aria-hidden="true">+</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {error && <p role="alert">{error}</p>}
       {!items && <SkeletonList />}
       {visible?.length === 0 && <p className="muted">Nothing to buy. Add the first item above.</p>}

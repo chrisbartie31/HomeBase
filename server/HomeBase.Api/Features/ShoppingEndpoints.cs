@@ -9,6 +9,8 @@ namespace HomeBase.Api.Features;
 
 public static class ShoppingEndpoints
 {
+    private const int MaxSuggestions = 500;
+
     public record AddRequest(string? Name, string? Quantity);
     public record UpdateRequest(string? Name, string? Quantity, bool? Checked);
 
@@ -37,6 +39,22 @@ public static class ShoppingEndpoints
             return Results.Ok(items);
         });
 
+        group.MapGet("/suggestions", async (ClaimsPrincipal user, AppDbContext db) =>
+        {
+            var mine = await db.MembershipOf(user);
+            if (mine is null) return Common.NotFound("You are not in a household.");
+
+            // The phone keeps these and searches them itself, so typing never waits for the server.
+            var names = await db.ShoppingNames
+                .Where(n => n.HouseholdId == mine.HouseholdId)
+                .OrderByDescending(n => n.TimesAdded).ThenByDescending(n => n.LastAddedAt)
+                .Take(MaxSuggestions)
+                .Select(n => new { n.Name, n.Quantity })
+                .ToListAsync();
+
+            return Results.Ok(names);
+        });
+
         group.MapPost("/", async (AddRequest request, ClaimsPrincipal user, AppDbContext db, IHubContext<HouseholdHub> hub, NotificationSchedule schedule) =>
         {
             var mine = await db.MembershipOf(user);
@@ -52,7 +70,12 @@ public static class ShoppingEndpoints
                 CreatedAt = DateTimeOffset.UtcNow,
             };
             db.ShoppingItems.Add(item);
-            await db.SaveChangesAsync();
+            await using (var transaction = await db.Database.BeginTransactionAsync())
+            {
+                await db.SaveChangesAsync();
+                await Remember(db, item);
+                await transaction.CommitAsync();
+            }
             schedule.CheckBy(item.CreatedAt + NotificationJob.QuietTime);
             await hub.Changed(mine.HouseholdId, HouseholdHub.ShoppingChanged);
             return Results.Created($"/api/shopping/{item.Id}", new { item.Id });
@@ -88,6 +111,17 @@ public static class ShoppingEndpoints
             return Results.NoContent();
         });
     }
+
+    // One statement, so two phones adding the same name at once cannot clash.
+    private static Task Remember(AppDbContext db, ShoppingItem item) => db.Database.ExecuteSqlAsync($"""
+        INSERT INTO "ShoppingNames" AS known ("HouseholdId", "NameKey", "Name", "Quantity", "TimesAdded", "LastAddedAt")
+        VALUES ({item.HouseholdId}, lower({item.Name}), {item.Name}, {item.Quantity}, 1, {item.CreatedAt})
+        ON CONFLICT ("HouseholdId", "NameKey") DO UPDATE SET
+            "Name" = EXCLUDED."Name",
+            "Quantity" = COALESCE(EXCLUDED."Quantity", known."Quantity"),
+            "TimesAdded" = known."TimesAdded" + 1,
+            "LastAddedAt" = EXCLUDED."LastAddedAt"
+        """);
 
     // Another household's item looks exactly like one that does not exist.
     private static async Task<ShoppingItem?> Find(AppDbContext db, ClaimsPrincipal user, Guid id)
