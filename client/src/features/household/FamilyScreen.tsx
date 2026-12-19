@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
+import { readSaved, saver } from '../../api/saved'
 import { NotificationBanner } from '../notifications/NotificationBanner'
 
 type Household = {
@@ -11,12 +12,14 @@ type Household = {
 }
 
 export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
-  const [household, setHousehold] = useState<Household>()
+  const [household, setHousehold] = useState(() => readSaved<Household>('household'))
   const [error, setError] = useState('')
 
   const load = useCallback(() => {
+    const keep = saver('household')
     api<Household>('/api/household').then(
       (result) => {
+        keep(result)
         setHousehold(result)
         setError('')
       },

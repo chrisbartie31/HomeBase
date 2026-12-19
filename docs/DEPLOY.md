@@ -40,7 +40,9 @@ Treat that string as a password. Never commit it.
 
 There are no keys to set up. The app makes its own notification keys the first time and keeps them in the database.
 
-The `Keep awake` workflow visits the app from 06:00 to 22:00. A reminder due overnight arrives after 06:00. GitHub can run scheduled jobs late, so a reminder may sometimes be late too. If that happens often, a scheduler such as cron-job.org can visit `/api/health` instead, or a paid Render instance removes the need.
+The `Keep awake` workflow is meant to visit the app every 10 minutes from 06:00 to 22:00, but in practice GitHub runs it only a few times a day. The app then sleeps: opening it still shows the saved lists at once, but they take up to half a minute to update, and reminders arrive late.
+
+To keep it awake reliably, add a free job at [cron-job.org](https://cron-job.org) that visits `https://your-app.onrender.com/api/health` every 10 minutes from 06:00 to 22:00 (set the job's time zone to Africa/Johannesburg). A paid Render instance also removes the need.
 
 GitHub switches scheduled workflows off after 60 days without any change to a public repository. Turn it back on from the **Actions** tab.
 

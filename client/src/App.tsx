@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, message } from './api/client'
+import { clearSaved, readSaved, saver } from './api/saved'
 import { TabBar, type Tab } from './components/TabBar'
 import { UndoToast } from './components/UndoToast'
 import { AuthScreen } from './features/auth/AuthScreen'
@@ -23,41 +24,76 @@ function Splash() {
   )
 }
 
-type Me ={ id: string; displayName: string; household: { name: string } | null }
-type State = { kind: 'loading' } | { kind: 'signedOut' } | { kind: 'signedIn'; me: Me } | { kind: 'failed'; error: string }
+type Me = { id: string; displayName: string; household: { name: string } | null }
+type State =
+  | { kind: 'loading' }
+  | { kind: 'signedOut' }
+  // `stale` means the phone's saved copy is showing and the server has not confirmed it.
+  | { kind: 'signedIn'; me: Me; stale?: 'updating' | 'offline' }
+  | { kind: 'failed'; error: string }
+
+// Whoever was signed in last time sees their lists at once, without waiting for the server.
+function firstState(): State {
+  const me = readSaved<Me>('me')
+  return me ? { kind: 'signedIn', me, stale: 'updating' } : { kind: 'loading' }
+}
 
 export default function App() {
-  const [state, setState] = useState<State>({ kind: 'loading' })
+  const [state, setState] = useState<State>(firstState)
   // A tapped notification says which screen to open.
   const [tab, setTab] = useState<Tab>(() =>
     new URLSearchParams(location.search).get('tab') === 'reminders' ? 'reminders' : 'shopping',
   )
   const [showInstall, setShowInstall] = useState(needsInstall)
 
+  // Only the newest check may change the screen.
+  const latest = useRef(0)
+
   const refresh = useCallback(() => {
-    let cancelled = false
+    const attempt = ++latest.current
     const started = Date.now()
 
-    const load = () =>
+    const load = () => {
+      const keep = saver('me')
       api<Me>('/api/me').then(
-        (me) => !cancelled && setState({ kind: 'signedIn', me }),
+        (me) => {
+          if (attempt !== latest.current) return
+          keep(me)
+          setState({ kind: 'signedIn', me })
+        },
         (e) => {
-          if (cancelled) return
-          if (e instanceof ApiError && e.status === 401) return setState({ kind: 'signedOut' })
+          if (attempt !== latest.current) return
+          if (e instanceof ApiError && e.status === 401) {
+            clearSaved()
+            return setState({ kind: 'signedOut' })
+          }
           // The free server sleeps when idle. Keep trying for a minute while it wakes.
           const waking = e instanceof ApiError && (e.status === 0 || e.status >= 500)
           if (waking && Date.now() - started < WAKE_LIMIT_MS) return void setTimeout(load, 3000)
-          setState({ kind: 'failed', error: message(e) })
+          setState((current) =>
+            current.kind === 'signedIn' ? { ...current, stale: 'offline' } : { kind: 'failed', error: message(e) },
+          )
         },
       )
+    }
 
     load()
     return () => {
-      cancelled = true
+      latest.current++
     }
   }, [])
 
   useEffect(refresh, [refresh])
+
+  const offline = state.kind === 'signedIn' && state.stale === 'offline'
+  useEffect(() => {
+    if (!offline) return
+    const again = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    document.addEventListener('visibilitychange', again)
+    return () => document.removeEventListener('visibilitychange', again)
+  }, [offline, refresh])
 
   useEffect(() => {
     const open = (event: MessageEvent) => {
@@ -70,6 +106,8 @@ export default function App() {
   async function signOut() {
     await turnOff().catch(() => {})
     await api('/api/auth/logout', 'POST').catch(() => {})
+    clearSaved()
+    setState({ kind: 'loading' })
     setTab('shopping')
     refresh()
   }
@@ -90,6 +128,20 @@ export default function App() {
 
   return (
     <>
+      {state.stale && (
+        <p className="sync" role="status">
+          {state.stale === 'updating' ? (
+            'Updating…'
+          ) : (
+            <>
+              Not up to date.{' '}
+              <button className="link" onClick={refresh}>
+                Try again
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {tab === 'shopping' && <ShoppingScreen />}
       {tab === 'reminders' && <RemindersScreen myId={state.me.id} />}
       {tab === 'family' && <FamilyScreen onSignOut={signOut} />}

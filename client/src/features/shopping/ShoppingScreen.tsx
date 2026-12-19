@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
+import { readSaved, saver } from '../../api/saved'
 import { SkeletonList } from '../../components/Skeleton'
 import { removeWithUndo, useRemovals } from '../../components/undo'
 
 export type Item = { id: string; name: string; quantity: string | null; addedBy: string; checked: boolean }
 
 export function ShoppingScreen() {
-  const [items, setItems] = useState<Item[]>()
+  const [items, setItems] = useState(() => readSaved<Item[]>('shopping'))
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [quantity, setQuantity] = useState('')
@@ -17,9 +18,11 @@ export function ShoppingScreen() {
   const load = useCallback(() => {
     // Replies can arrive out of order; only the latest request may update the list.
     const request = ++newest.current
+    const keep = saver('shopping')
     api<Item[]>('/api/shopping').then(
       (result) => {
         if (request !== newest.current) return
+        keep(result)
         setItems(result)
         setError('')
       },

@@ -7,9 +7,12 @@ async function saveShell() {
   const page = await fetch('/', { cache: 'reload' })
   if (!page.ok) return
   const html = await page.clone().text()
-  await cache.put('/', page)
+  // A holding page from the host must never replace the app.
+  if (!html.includes('id="root"')) return
   const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1])
-  await Promise.all(files.map((file) => cache.add(file).catch(() => {})))
+  // Only new files are downloaded, and the page is saved after them so it never points at a missing one.
+  await Promise.all(files.map(async (file) => (await cache.match(file)) || cache.add(file)))
+  await cache.put('/', page)
 }
 
 self.addEventListener('install', (event) => {

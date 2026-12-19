@@ -26,6 +26,11 @@ h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; colo
 .muted { color: var(--muted); }
 [role='alert'] { color: var(--bad); }
 
+/* Shown over a saved copy. Waits a second so a quick reply shows nothing. */
+.sync { position: fixed; top: max(0.25rem, env(safe-area-inset-top)); right: 1rem; z-index: 1; margin: 0; padding: 0.125rem 0.75rem; border-radius: 1rem; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; font-weight: 600; animation: appear 0.3s 1s both; }
+.sync .link { padding: 0.25rem 0; color: inherit; font-size: inherit; }
+@keyframes appear { from { opacity: 0; } }
+
 form { display: flex; flex-direction: column; gap: 0.75rem; margin: 1rem 0; }
 label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; }
 

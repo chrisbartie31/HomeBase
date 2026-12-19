@@ -1,5 +1,6 @@
 # Render's free service sleeps after 15 minutes without a visit, and cannot send reminders while asleep.
 # This visits it every 10 minutes from 06:00 to 22:00 South African time.
+# GitHub runs schedules late and skips many of them (often only a few a day), so do not rely on it: see docs/DEPLOY.md.
 # It does not run all night, because Render's free hours are shared by every free service on the account.
 # Set the app's address once: GitHub repo > Settings > Secrets and variables > Actions > Variables > APP_URL.
 name: Keep awake
@@ -17,6 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: curl --fail --silent --show-error --max-time 120 --retry 2 "${APP_URL%/}/api/health"
+      - run: curl --fail --silent --show-error --max-time 120 --retry 5 --retry-delay 20 "${APP_URL%/}/api/health"
         env:
           APP_URL: ${{ vars.APP_URL }}

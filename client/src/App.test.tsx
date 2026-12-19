@@ -9,6 +9,7 @@ vi.mock('./api/live', () => ({ useLive: () => {} }))
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 const json = (body: unknown, status = 200) =>
@@ -80,4 +81,52 @@ test('names nearby days', () => {
   expect(whenLabel(new Date(2026, 11, 16, 19, 0), now)).toContain('Today')
   expect(whenLabel(new Date(2026, 11, 17, 7, 0), now)).toContain('Tomorrow')
   expect(whenLabel(new Date(2026, 11, 15, 7, 0), now)).toContain('Yesterday')
+})
+
+const signedIn = { id: 'me', displayName: 'Mom', household: { name: 'Our home' } }
+const milk = [{ id: '1', name: 'Milk', quantity: null, addedBy: 'Mom', checked: false }]
+
+test('shows the saved list at once while the server is still waking', async () => {
+  localStorage.setItem('homebase:me', JSON.stringify(signedIn))
+  localStorage.setItem('homebase:shopping', JSON.stringify(milk))
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+  render(<App />)
+
+  expect(screen.getByText('Milk')).toBeTruthy()
+  expect(screen.getByText('Updating…')).toBeTruthy()
+})
+
+test('forgets the saved list when the server says the session has ended', async () => {
+  localStorage.setItem('homebase:me', JSON.stringify(signedIn))
+  localStorage.setItem('homebase:shopping', JSON.stringify(milk))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 401 })))
+  render(<App />)
+
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+  expect(localStorage.length).toBe(0)
+})
+
+test('forgets everything saved on sign out', async () => {
+  let out = false
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      if (path === '/api/auth/logout') out = true
+      if (out) return new Response(null, { status: path === '/api/me' ? 401 : 204 })
+      if (path === '/api/me') return json(signedIn)
+      if (path === '/api/household') return json({ name: 'Our home', inviteCode: 'ABC', isOwner: false, members: [] })
+      return json(milk)
+    }),
+  )
+  render(<App />)
+
+  expect(await screen.findByText('Milk')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Family' }))
+  expect(await screen.findByText('ABC')).toBeTruthy()
+  expect(localStorage.length).toBe(3)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+  expect(localStorage.length).toBe(0)
 })

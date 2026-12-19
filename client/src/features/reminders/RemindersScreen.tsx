@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
+import { readSaved, saver } from '../../api/saved'
 import { SkeletonList } from '../../components/Skeleton'
 import { removeWithUndo, useRemovals } from '../../components/undo'
 import { NotificationBanner } from '../notifications/NotificationBanner'
@@ -10,16 +11,20 @@ import { whenLabel } from './when'
 type Reminder = { id: string; title: string; dueAt: string; repeat: string; assigneeIds: string[] }
 
 export function RemindersScreen({ myId }: { myId: string }) {
-  const [reminders, setReminders] = useState<Reminder[]>()
-  const [members, setMembers] = useState<Member[]>([])
+  const [reminders, setReminders] = useState(() => readSaved<Reminder[]>('reminders'))
+  const [members, setMembers] = useState(() => readSaved<{ members: Member[] }>('household')?.members ?? [])
   const [everyone, setEveryone] = useState(false)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
   const { hidden } = useRemovals()
 
   const load = useCallback(() => {
+    const keepReminders = saver('reminders')
+    const keepHousehold = saver('household')
     Promise.all([api<Reminder[]>('/api/reminders'), api<{ members: Member[] }>('/api/household')]).then(
       ([list, household]) => {
+        keepReminders(list)
+        keepHousehold(household)
         setReminders(list)
         setMembers(household.members)
         setError('')
