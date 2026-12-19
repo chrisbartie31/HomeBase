@@ -48,6 +48,8 @@ export function removeWithUndo(itemId: string, label: string, commit: () => Prom
   emit()
 }
 
+export const isRemoving = (itemId: string) => pending.some((p) => p.itemId === itemId)
+
 export function undoRemoval(id: number) {
   clearTimeout(timers.get(id))
   timers.delete(id)

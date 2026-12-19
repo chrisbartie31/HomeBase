@@ -11,7 +11,10 @@ public static class ShoppingEndpoints
 {
     private const int MaxSuggestions = 500;
 
-    public record AddRequest(string? Name, string? Quantity);
+    /// <param name="ClientId">Made by the phone for each item, so sending it again adds nothing.</param>
+    /// <param name="UserId">Who typed it, if it waited on the phone.</param>
+    /// <param name="HouseholdId">The household it was typed for.</param>
+    public record AddRequest(string? Name, string? Quantity, Guid? ClientId = null, Guid? UserId = null, Guid? HouseholdId = null);
     public record UpdateRequest(string? Name, string? Quantity, bool? Checked);
 
     public static void MapShopping(this IEndpointRouteBuilder app)
@@ -59,6 +62,9 @@ public static class ShoppingEndpoints
         {
             var mine = await db.MembershipOf(user);
             if (mine is null) return Common.NotFound("You are not in a household.");
+            // A phone can hold an item for days. It must not land in someone else's list.
+            if ((request.UserId ?? user.Id()) != user.Id() || (request.HouseholdId ?? mine.HouseholdId) != mine.HouseholdId)
+                return Results.Problem("This item was added from a different account.", statusCode: StatusCodes.Status403Forbidden);
             if (Problem(request.Name, request.Quantity, nameRequired: true) is { } problem) return problem;
 
             var item = new ShoppingItem
@@ -69,11 +75,20 @@ public static class ShoppingEndpoints
                 AddedById = user.Id(),
                 CreatedAt = DateTimeOffset.UtcNow,
             };
-            db.ShoppingItems.Add(item);
             await using (var transaction = await db.Database.BeginTransactionAsync())
             {
+                // The reply to an earlier send may have been lost. A second copy of the same
+                // send waits here for the first to finish, then finds it.
+                if (request.ClientId is { } clientId && await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO "ReceivedAdds" ("HouseholdId", "ClientId", "ReceivedAt")
+                    VALUES ({mine.HouseholdId}, {clientId}, {item.CreatedAt})
+                    ON CONFLICT DO NOTHING
+                    """) == 0)
+                    return Results.Ok(new { Received = true });
+
+                db.ShoppingItems.Add(item);
                 await db.SaveChangesAsync();
-                await Remember(db, item);
+                await Remember(db, item, item.CreatedAt);
                 await transaction.CommitAsync();
             }
             schedule.CheckBy(item.CreatedAt + NotificationJob.QuietTime);
@@ -87,6 +102,7 @@ public static class ShoppingEndpoints
             if (item is null) return Common.NotFound("That item is no longer on the list.");
             if (Problem(request.Name, request.Quantity, nameRequired: false) is { } problem) return problem;
 
+            var (oldName, oldQuantity) = (item.Name, item.Quantity);
             if (request.Name is not null) item.Name = request.Name.Trim();
             if (request.Quantity is not null) item.Quantity = Clean(request.Quantity);
             if (request.Checked is { } isChecked)
@@ -95,7 +111,12 @@ public static class ShoppingEndpoints
                 item.CheckedById = isChecked ? user.Id() : null;
             }
 
-            await db.SaveChangesAsync();
+            await using (var transaction = await db.Database.BeginTransactionAsync())
+            {
+                await db.SaveChangesAsync();
+                await Relearn(db, item, oldName, oldQuantity);
+                await transaction.CommitAsync();
+            }
             await hub.Changed(item.HouseholdId, HouseholdHub.ShoppingChanged);
             return Results.NoContent();
         });
@@ -113,15 +134,71 @@ public static class ShoppingEndpoints
     }
 
     // One statement, so two phones adding the same name at once cannot clash.
-    private static Task Remember(AppDbContext db, ShoppingItem item) => db.Database.ExecuteSqlAsync($"""
+    private static Task Remember(AppDbContext db, ShoppingItem item, DateTimeOffset when) => db.Database.ExecuteSqlAsync($"""
         INSERT INTO "ShoppingNames" AS known ("HouseholdId", "NameKey", "Name", "Quantity", "TimesAdded", "LastAddedAt")
-        VALUES ({item.HouseholdId}, lower({item.Name}), {item.Name}, {item.Quantity}, 1, {item.CreatedAt})
+        VALUES ({item.HouseholdId}, lower({item.Name}), {item.Name}, {item.Quantity}, 1, {when})
         ON CONFLICT ("HouseholdId", "NameKey") DO UPDATE SET
             "Name" = EXCLUDED."Name",
             "Quantity" = COALESCE(EXCLUDED."Quantity", known."Quantity"),
             "TimesAdded" = known."TimesAdded" + 1,
             "LastAddedAt" = EXCLUDED."LastAddedAt"
         """);
+
+    /// <summary>Keeps the suggestions in step with an edit, so a corrected mistake is not offered again.</summary>
+    private static async Task Relearn(AppDbContext db, ShoppingItem item, string oldName, string? oldQuantity)
+    {
+        if (item.Name == oldName && item.Quantity == oldQuantity) return;
+
+        if (string.Equals(item.Name, oldName, StringComparison.OrdinalIgnoreCase))
+        {
+            var quantityChanged = item.Quantity != oldQuantity;
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE "ShoppingNames" SET
+                    "Name" = {item.Name},
+                    "Quantity" = CASE WHEN {quantityChanged} THEN {item.Quantity} ELSE "Quantity" END
+                WHERE "HouseholdId" = {item.HouseholdId} AND "NameKey" = lower({item.Name})
+                """);
+            return;
+        }
+
+        // A respelling forgets the old name completely. A different thing ("Milk" to "Oat milk")
+        // only takes back this one time, so a much used name stays.
+        var respelled = IsRespelling(oldName, item.Name);
+        await db.Database.ExecuteSqlAsync($"""
+            DELETE FROM "ShoppingNames"
+            WHERE "HouseholdId" = {item.HouseholdId} AND "NameKey" = lower({oldName}) AND ({respelled} OR "TimesAdded" <= 1)
+            """);
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE "ShoppingNames" SET "TimesAdded" = "TimesAdded" - 1
+            WHERE "HouseholdId" = {item.HouseholdId} AND "NameKey" = lower({oldName})
+            """);
+        await Remember(db, item, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>True when the two differ by a slip of the finger: a letter or two wrong, missing, extra or swapped.</summary>
+    public static bool IsRespelling(string before, string after)
+    {
+        var (a, b) = (before.ToLowerInvariant(), after.ToLowerInvariant());
+        var allowed = Math.Max(a.Length, b.Length) <= 4 ? 1 : 2;
+        if (Math.Abs(a.Length - b.Length) > allowed) return false;
+
+        // Edit distance, counting two swapped neighbours as one slip.
+        var distance = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) distance[i, 0] = i;
+        for (var j = 0; j <= b.Length; j++) distance[0, j] = j;
+        for (var i = 1; i <= a.Length; i++)
+        {
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var best = Math.Min(distance[i - 1, j], distance[i, j - 1]) + 1;
+                best = Math.Min(best, distance[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                    best = Math.Min(best, distance[i - 2, j - 2] + 1);
+                distance[i, j] = best;
+            }
+        }
+        return distance[a.Length, b.Length] <= allowed;
+    }
 
     // Another household's item looks exactly like one that does not exist.
     private static async Task<ShoppingItem?> Find(AppDbContext db, ClaimsPrincipal user, Guid id)

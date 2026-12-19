@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
+import { addWaiting, removeWaiting, useSent, useWaiting, wasRemoved, type Owner, type Sent } from '../../api/outbox'
 import { readSaved, saver } from '../../api/saved'
 import { SkeletonList } from '../../components/Skeleton'
 import { removeWithUndo, useRemovals } from '../../components/undo'
@@ -8,14 +9,20 @@ import { matching, useSuggestions } from './suggestions'
 
 export type Item = { id: string; name: string; quantity: string | null; addedBy: string; checked: boolean }
 
-export function ShoppingScreen() {
+/** A row on screen. `waiting` means only this phone has it so far. */
+type Row = Item & { waiting?: boolean; problem?: string }
+
+export function ShoppingScreen({ userId, householdId }: Owner) {
   const [items, setItems] = useState(() => readSaved<Item[]>('shopping'))
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [quantity, setQuantity] = useState('')
+  // The item being edited, as it was when the form opened and as typed since.
+  const [edit, setEdit] = useState<{ was: Item; name: string; quantity: string } | null>(null)
   const newest = useRef(0)
   const { hidden } = useRemovals()
   const [known, loadSuggestions] = useSuggestions()
+  const waiting = useWaiting({ userId, householdId })
 
   const load = useCallback(() => {
     // Replies can arrive out of order; only the latest request may update the list.
@@ -37,6 +44,17 @@ export function ShoppingScreen() {
     load()
     loadSuggestions()
   })
+  useSent(
+    useCallback(
+      (item: Sent | undefined) => {
+        // Swap the waiting row for the real one at once, then check with the server.
+        if (item) setItems((current) => [...(current ?? []).filter((i) => i.id !== item.id), item])
+        load()
+        loadSuggestions()
+      },
+      [load, loadSuggestions],
+    ),
+  )
 
   async function change(path: string, method: string, body?: unknown) {
     try {
@@ -51,25 +69,35 @@ export function ShoppingScreen() {
     }
   }
 
-  async function add(newName: string, newQuantity: string) {
+  function add(newName: string, newQuantity: string) {
     if (!newName.trim()) return
-    const [typedName, typedQuantity] = [name, quantity]
-    // Show it in the list and clear the form straight away; put both back if saving fails.
-    const temporary: Item = { id: `tmp-${Date.now()}`, name: newName.trim(), quantity: newQuantity.trim() || null, addedBy: 'you', checked: false }
-    setItems((current) => [...(current ?? []), temporary])
+    // It is kept on the phone until the server has it, so the form can clear straight away.
+    addWaiting({ userId, householdId }, newName, newQuantity)
     setName('')
     setQuantity('')
-    if (await change('/api/shopping', 'POST', { name: newName, quantity: newQuantity })) {
-      loadSuggestions()
-    } else {
-      setName(typedName)
-      setQuantity(typedQuantity)
-    }
   }
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    void add(name, quantity)
+    add(name, quantity)
+  }
+
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault()
+    if (!edit || !edit.name.trim()) return
+    const { was } = edit
+    const name = edit.name.trim()
+    const quantity = edit.quantity.trim()
+    // Send only what was changed, so someone else's edit to the other field is kept.
+    const changes = {
+      ...(name !== was.name && { name }),
+      ...(quantity !== (was.quantity ?? '') && { quantity }),
+    }
+    setEdit(null)
+    if (Object.keys(changes).length === 0) return
+    setItems((current) => current?.map((i) => (i.id === was.id ? { ...i, name, quantity: quantity || null } : i)))
+    if (await change(`/api/shopping/${was.id}`, 'PATCH', changes)) loadSuggestions()
+    else setEdit(edit)
   }
 
   function toggle(item: Item) {
@@ -78,26 +106,70 @@ export function ShoppingScreen() {
     void change(`/api/shopping/${item.id}`, 'PATCH', { checked: !item.checked })
   }
 
-  const visible = items?.filter((i) => !hidden.has(i.id))
-  const toBuy = visible?.filter((i) => !i.checked) ?? []
-  const inTrolley = visible?.filter((i) => i.checked) ?? []
-  const suggestions = matching(known, name, visible ?? [])
+  const rows: Row[] = [
+    ...(items ?? []),
+    ...waiting.map((w) => ({ id: w.clientId, name: w.name, quantity: w.quantity, addedBy: 'you', checked: false, waiting: true, problem: w.problem })),
+  ]
+  const visible = rows.filter((i) => !hidden.has(i.id) && !wasRemoved(i.id, hidden))
+  const toBuy = visible.filter((i) => !i.checked)
+  const inTrolley = visible.filter((i) => i.checked)
+  const suggestions = matching(known, name, visible)
 
-  const list = (entries: Item[]) => (
+  const list = (entries: Row[]) => (
     <ul className="card">
-      {entries.map((item) => (
+      {entries.map((item) => edit?.was.id === item.id ? (
+        <li key={item.id} className="row">
+          <form className="edit grow" onSubmit={saveEdit} aria-label={`Edit ${item.name}`}>
+            <label>
+              Name
+              <input value={edit.name} maxLength={100} required autoFocus onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+            </label>
+            <label>
+              Quantity
+              <input value={edit.quantity} maxLength={50} onChange={(e) => setEdit({ ...edit, quantity: e.target.value })} />
+            </label>
+            <div className="pair">
+              <button className="button">Save</button>
+              <button type="button" className="button ghost" onClick={() => setEdit(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </li>
+      ) : (
         <li key={item.id} className={item.checked ? 'row done' : 'row'}>
           <label className="tick grow">
-            <input type="checkbox" checked={item.checked} disabled={item.id.startsWith('tmp-')} onChange={() => toggle(item)} />
+            <input type="checkbox" checked={item.checked} disabled={item.waiting} onChange={() => toggle(item)} />
             <span>
               <span className="name">{item.name}</span>
-              <small>{[item.quantity, `added by ${item.addedBy}`].filter(Boolean).join(', ')}</small>
+              {item.problem ? (
+                <small className="refused">Not added. {item.problem}</small>
+              ) : item.waiting ? (
+                <small>
+                  {item.quantity && `${item.quantity}, `}
+                  <span className="waiting">waiting to send</span>
+                </small>
+              ) : (
+                <small>{[item.quantity, `added by ${item.addedBy}`].filter(Boolean).join(', ')}</small>
+              )}
             </span>
           </label>
           <button
+            className="edit-button"
+            aria-label={`Edit ${item.name}`}
+            disabled={item.waiting}
+            onClick={() => setEdit({ was: item, name: item.name, quantity: item.quantity ?? '' })}
+          >
+            ✎
+          </button>
+          <button
             className="remove"
             aria-label={`Remove ${item.name}`}
-            onClick={() => removeWithUndo(item.id, item.name, () => change(`/api/shopping/${item.id}`, 'DELETE'))}
+            onClick={() =>
+              removeWithUndo(item.id, item.name, () =>
+                item.waiting ? removeWaiting(item.id) : change(`/api/shopping/${item.id}`, 'DELETE'),
+              )
+            }
           >
             ×
           </button>
@@ -124,7 +196,7 @@ export function ShoppingScreen() {
                 type="button"
                 // Keeps the keyboard open for the next item.
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void add(s.name, quantity.trim() || s.quantity || '')}
+                onClick={() => add(s.name, quantity.trim() || s.quantity || '')}
               >
                 <span className="grow">{s.name}</span>
                 <small>{quantity.trim() || s.quantity}</small>
@@ -135,8 +207,8 @@ export function ShoppingScreen() {
         </ul>
       )}
       {error && <p role="alert">{error}</p>}
-      {!items && <SkeletonList />}
-      {visible?.length === 0 && <p className="muted">Nothing to buy. Add the first item above.</p>}
+      {!items && visible.length === 0 && <SkeletonList />}
+      {items && visible.length === 0 && <p className="muted">Nothing to buy. Add the first item above.</p>}
       {toBuy.length > 0 && (
         <>
           <h2>To buy ({toBuy.length})</h2>

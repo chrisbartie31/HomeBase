@@ -169,6 +169,22 @@ namespace HomeBase.Api.Data.Migrations
                     b.ToTable("PushDevices");
                 });
 
+            modelBuilder.Entity("HomeBase.Api.Data.ReceivedAdd", b =>
+                {
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("HouseholdId", "ClientId");
+
+                    b.ToTable("ReceivedAdds");
+                });
+
             modelBuilder.Entity("HomeBase.Api.Data.Reminder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -422,6 +438,15 @@ namespace HomeBase.Api.Data.Migrations
                     b.HasOne("HomeBase.Api.Data.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HomeBase.Api.Data.ReceivedAdd", b =>
+                {
+                    b.HasOne("HomeBase.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

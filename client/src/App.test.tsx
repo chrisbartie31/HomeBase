@@ -168,6 +168,208 @@ test('adds a suggestion with its usual quantity in one tap', async () => {
   expect((screen.getByLabelText('Item') as HTMLInputElement).value).toBe('')
   await waitFor(() => {
     const sent = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
-    expect(JSON.parse(sent![1]!.body as string)).toEqual({ name: 'Milk', quantity: '2 L' })
+    expect(JSON.parse(sent![1]!.body as string)).toMatchObject({ name: 'Milk', quantity: '2 L' })
   })
+})
+
+test('edits an item, sending only what changed', async () => {
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/me') return json(signedIn)
+    if (init?.method === 'PATCH') return new Response(null, { status: 204 })
+    if (path === '/api/shopping/suggestions') return json([])
+    return json([{ ...milk[0], name: 'Mlik', quantity: '2 L' }])
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Mlik' }))
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Milk' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => {
+    const sent = fetch.mock.calls.find(([, init]) => init?.method === 'PATCH')
+    expect(sent![0]).toBe('/api/shopping/1')
+    expect(JSON.parse(sent![1]!.body as string)).toEqual({ name: 'Milk' })
+  })
+})
+
+test('edits a reminder in the same form it was made with', async () => {
+  const bins = { id: '7', title: 'Bins', dueAt: new Date(2030, 0, 31, 18, 30).toISOString(), repeat: 'Monthly', assigneeIds: ['me'] }
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/me') return json(signedIn)
+    if (path === '/api/household') return json({ members: [{ userId: 'me', name: 'Mom' }] })
+    if (init?.method === 'PUT') return new Response(null, { status: 204 })
+    return json(path === '/api/reminders' ? [bins] : [])
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Reminders' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Bins' }))
+  expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2030-01-31')
+  expect((screen.getByLabelText('Time') as HTMLInputElement).value).toBe('18:30')
+  fireEvent.change(screen.getByLabelText('What to remember'), { target: { value: 'Take bins out' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  await waitFor(() => {
+    const sent = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(sent![0]).toBe('/api/reminders/7')
+    expect(JSON.parse(sent![1]!.body as string)).toEqual({
+      title: 'Take bins out',
+      dueAt: bins.dueAt,
+      repeat: 'Monthly',
+      assigneeIds: ['me'],
+    })
+  })
+})
+
+const family = { id: 'me', displayName: 'Mom', household: { id: 'home', name: 'Our home' } }
+const offline = () => Promise.reject(new TypeError('offline'))
+const queued = () => JSON.parse(localStorage.getItem('homebase-waiting') ?? '[]')
+const typeAndAdd = (name: string) => {
+  fireEvent.change(screen.getByLabelText('Item'), { target: { value: name } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+}
+
+/** A server that can be switched off, remembering what reached it. */
+function shop(reply: (body: { name: string; clientId: string }) => Response | Promise<Response> = () => json({ id: 's1' }, 201)) {
+  const server = { up: false, posts: [] as { name: string; clientId: string }[] }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (!server.up) return offline()
+      if (path === '/api/me') return json(family)
+      if (init?.method === 'POST') {
+        const body = JSON.parse(init.body as string)
+        server.posts.push(body)
+        return reply(body)
+      }
+      return json([])
+    }),
+  )
+  localStorage.setItem('homebase:me', JSON.stringify(family))
+  return server
+}
+
+test('keeps an item added without signal, and sends it after the app is reopened', async () => {
+  const server = shop()
+  render(<App />)
+  typeAndAdd('Eggs')
+
+  expect(screen.getByText('Eggs')).toBeTruthy()
+  expect(screen.getByText('waiting to send')).toBeTruthy()
+  expect((screen.getByLabelText('Item') as HTMLInputElement).value).toBe('')
+  expect((screen.getByRole('button', { name: 'Edit Eggs' }) as HTMLButtonElement).disabled).toBe(true)
+
+  // Let the try without signal fail before closing the app.
+  await new Promise((done) => setTimeout(done))
+  cleanup()
+  server.up = true
+  render(<App />)
+
+  await waitFor(() => expect(queued()).toEqual([]))
+  expect(server.posts).toMatchObject([{ name: 'Eggs', userId: 'me', householdId: 'home' }])
+})
+
+test('sends the same key again when a reply is lost', async () => {
+  let lose = true
+  const server = shop(() => (lose ? offline() : json({ received: true })))
+  server.up = true
+  render(<App />)
+  typeAndAdd('Eggs')
+  await waitFor(() => expect(server.posts).toHaveLength(1))
+  expect(queued()).toHaveLength(1)
+
+  lose = false
+  // Sending is still finishing the failed try for a moment.
+  await waitFor(() => {
+    fireEvent(window, new Event('online'))
+    expect(queued()).toEqual([])
+  })
+  expect(server.posts[1].clientId).toBe(server.posts[0].clientId)
+})
+
+test('sets a refused item aside and still sends the others', async () => {
+  const server = shop((body) => (body.name === 'Bad' ? json({ detail: 'No such thing.' }, 400) : json({ id: 's2' }, 201)))
+  render(<App />)
+  typeAndAdd('Bad')
+  typeAndAdd('Good')
+  server.up = true
+
+  await waitFor(() => {
+    fireEvent(window, new Event('online'))
+    expect(queued().map((w: { name: string }) => w.name)).toEqual(['Bad'])
+  })
+  expect(await screen.findByText('Not added. No such thing.')).toBeTruthy()
+
+  fireEvent(window, new Event('online'))
+  expect(server.posts.map((p) => p.name)).toEqual(['Bad', 'Good'])
+})
+
+test('keeps an item when something other than the server answers', async () => {
+  const server = shop(() => new Response('<html>Sign in to Wi-Fi</html>', { headers: { 'content-type': 'text/html' } }))
+  server.up = true
+  render(<App />)
+  typeAndAdd('Eggs')
+
+  await waitFor(() => expect(server.posts).toHaveLength(1))
+  expect(queued()).toHaveLength(1)
+})
+
+test('never shows or sends what another account left waiting', async () => {
+  const server = shop()
+  server.up = true
+  localStorage.setItem(
+    'homebase-waiting',
+    JSON.stringify([{ userId: 'other', householdId: 'home', clientId: 'x', name: 'Secret', quantity: null }]),
+  )
+  render(<App />)
+  typeAndAdd('Eggs')
+
+  await waitFor(() => expect(server.posts).toHaveLength(1))
+  expect(server.posts[0].name).toBe('Eggs')
+  expect(screen.queryByText('Secret')).toBeNull()
+})
+
+test('removes a waiting item before it is sent', async () => {
+  const server = shop()
+  render(<App />)
+  typeAndAdd('Eggs')
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Eggs' }))
+  expect(screen.queryByText('Eggs')).toBeNull()
+
+  // Leaving the app makes the removal final.
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+  fireEvent(document, new Event('visibilitychange'))
+  Reflect.deleteProperty(document, 'visibilityState')
+
+  await waitFor(() => expect(queued()).toEqual([]))
+  server.up = true
+  fireEvent(window, new Event('online'))
+  expect(server.posts).toEqual([])
+})
+
+test('throws away waiting items on sign out', async () => {
+  localStorage.setItem('homebase:me', JSON.stringify(family))
+  localStorage.setItem(
+    'homebase-waiting',
+    JSON.stringify([{ userId: 'me', householdId: 'home', clientId: 'x', name: 'Eggs', quantity: null }]),
+  )
+  let out = false
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/auth/logout') out = true
+      if (out) return new Response(null, { status: path === '/api/me' ? 401 : 204 })
+      if (path === '/api/me') return json(family)
+      if (init?.method === 'POST') return offline()
+      return json(path === '/api/household' ? { name: 'Our home', inviteCode: 'ABC', isOwner: false, members: [] } : [])
+    }),
+  )
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Family' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+  expect(queued()).toEqual([])
 })

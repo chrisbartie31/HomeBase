@@ -6,15 +6,26 @@ export type Member = { userId: string; name: string }
 const repeats = ['Never', 'Daily', 'Weekly', 'Monthly']
 const two = (n: number) => String(n).padStart(2, '0')
 
-export function NewReminder({ members, myId, onClose }: { members: Member[]; myId: string; onClose: () => void }) {
-  // Starts at the next full hour, on this phone's clock.
-  const [start] = useState(() => new Date(Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000))
-  const [title, setTitle] = useState('')
+export type Reminder = { id: string; title: string; dueAt: string; repeat: string; assigneeIds: string[] }
+
+type Props = { members: Member[]; myId: string; reminder?: Reminder; onClose: () => void }
+
+/** Adds a reminder, or changes the one passed in. */
+export function ReminderForm({ members, myId, reminder, onClose }: Props) {
+  // A new one starts at the next full hour. Times are on this phone's clock.
+  const [start] = useState(() =>
+    reminder ? new Date(reminder.dueAt) : new Date(Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000),
+  )
+  const [title, setTitle] = useState(reminder?.title ?? '')
   const [date, setDate] = useState(`${start.getFullYear()}-${two(start.getMonth() + 1)}-${two(start.getDate())}`)
   const [time, setTime] = useState(`${two(start.getHours())}:${two(start.getMinutes())}`)
-  const [repeat, setRepeat] = useState('Never')
-  const [who, setWho] = useState<'everyone' | 'me' | 'choose'>('everyone')
-  const [chosen, setChosen] = useState<string[]>([])
+  const [repeat, setRepeat] = useState(reminder?.repeat ?? 'Never')
+  const [who, setWho] = useState<'everyone' | 'me' | 'choose'>(() => {
+    const ids = reminder?.assigneeIds ?? []
+    if (ids.length === 0) return 'everyone'
+    return ids.length === 1 && ids[0] === myId ? 'me' : 'choose'
+  })
+  const [chosen, setChosen] = useState<string[]>(reminder?.assigneeIds ?? [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -24,7 +35,7 @@ export function NewReminder({ members, myId, onClose }: { members: Member[]; myI
     setBusy(true)
     setError('')
     try {
-      await api('/api/reminders', 'POST', {
+      await api(reminder ? `/api/reminders/${reminder.id}` : '/api/reminders', reminder ? 'PUT' : 'POST', {
         title,
         dueAt: new Date(`${date}T${time}`).toISOString(),
         repeat,
@@ -39,7 +50,7 @@ export function NewReminder({ members, myId, onClose }: { members: Member[]; myI
 
   return (
     <main>
-      <h1>New reminder</h1>
+      <h1>{reminder ? 'Edit reminder' : 'New reminder'}</h1>
       <form onSubmit={save}>
         <label>
           What to remember
@@ -88,7 +99,7 @@ export function NewReminder({ members, myId, onClose }: { members: Member[]; myI
 
         {error && <p role="alert">{error}</p>}
         <button className="button" disabled={busy}>
-          Save reminder
+          {reminder ? 'Save changes' : 'Save reminder'}
         </button>
         <button type="button" className="button ghost" onClick={onClose}>
           Cancel

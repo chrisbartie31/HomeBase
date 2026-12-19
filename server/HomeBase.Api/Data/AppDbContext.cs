@@ -11,6 +11,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<ShoppingItem> ShoppingItems => Set<ShoppingItem>();
     public DbSet<ShoppingName> ShoppingNames => Set<ShoppingName>();
+    public DbSet<ReceivedAdd> ReceivedAdds => Set<ReceivedAdd>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<VapidKey> VapidKeys => Set<VapidKey>();
@@ -53,6 +54,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             name.Property(n => n.Name).HasMaxLength(100);
             name.Property(n => n.Quantity).HasMaxLength(50);
             name.HasOne<Household>().WithMany().HasForeignKey(n => n.HouseholdId);
+        });
+
+        builder.Entity<ReceivedAdd>(received =>
+        {
+            received.HasKey(r => new { r.HouseholdId, r.ClientId });
+            received.HasOne<Household>().WithMany().HasForeignKey(r => r.HouseholdId);
         });
 
         builder.Entity<PushDevice>(device =>

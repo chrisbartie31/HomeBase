@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using HomeBase.Api.Data;
+using HomeBase.Api.Features;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,8 @@ namespace HomeBase.Tests;
 
 public record ItemDto(Guid Id, string Name, string? Quantity, string AddedBy, bool Checked);
 public record SuggestionDto(string Name, string? Quantity);
+public record ProfileDto(Guid Id, HomeDto Household);
+public record HomeDto(Guid Id);
 
 [Collection("app")]
 public class ShoppingTests(AppFixture fixture)
@@ -27,6 +30,50 @@ public class ShoppingTests(AppFixture fixture)
 
     private static Task<List<ItemDto>?> List(HttpClient client) =>
         client.GetFromJsonAsync<List<ItemDto>>("/api/shopping");
+
+    [Fact]
+    public async Task An_add_sent_again_after_a_lost_reply_changes_nothing()
+    {
+        var mom = await Owner("Mom");
+        var add = new { name = "Milk", clientId = Guid.NewGuid() };
+
+        // Two at once, as when a slow first try is still running.
+        var replies = await Task.WhenAll(mom.PostAsJsonAsync("/api/shopping", add), mom.PostAsJsonAsync("/api/shopping", add));
+
+        Assert.All(replies, r => Assert.True(r.IsSuccessStatusCode));
+        var item = Assert.Single((await List(mom))!);
+        Assert.Single((await Suggestions(mom))!);
+
+        // Someone removes it before the phone hears it was added.
+        await mom.DeleteAsync($"/api/shopping/{item.Id}");
+        Assert.True((await mom.PostAsJsonAsync("/api/shopping", add)).IsSuccessStatusCode);
+        Assert.Empty((await List(mom))!);
+
+        // Another household's key is its own.
+        var neighbour = await Owner("Neighbour");
+        await neighbour.PostAsJsonAsync("/api/shopping", add);
+        Assert.Single((await List(neighbour))!);
+    }
+
+    [Fact]
+    public async Task A_waiting_item_cannot_land_in_another_account_or_household()
+    {
+        var mom = await Owner("Mom");
+        var neighbour = await Owner("Neighbour");
+        var theirs = await neighbour.GetFromJsonAsync<ProfileDto>("/api/me");
+        var mine = await mom.GetFromJsonAsync<ProfileDto>("/api/me");
+
+        var otherUser = await mom.PostAsJsonAsync("/api/shopping", new { name = "Milk", userId = theirs!.Id });
+        var otherHome = await mom.PostAsJsonAsync("/api/shopping", new { name = "Milk", householdId = theirs.Household.Id });
+
+        Assert.Equal(HttpStatusCode.Forbidden, otherUser.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, otherHome.StatusCode);
+        Assert.Empty((await List(mom))!);
+        Assert.Empty((await List(neighbour))!);
+
+        var own = await mom.PostAsJsonAsync("/api/shopping", new { name = "Milk", userId = mine!.Id, householdId = mine.Household.Id });
+        Assert.Equal(HttpStatusCode.Created, own.StatusCode);
+    }
 
     [Fact]
     public async Task Items_can_be_added_ticked_and_removed()
@@ -90,6 +137,93 @@ public class ShoppingTests(AppFixture fixture)
 
         Assert.Equal([new SuggestionDto("Milk", "2 L")], await Suggestions(mom));
     }
+
+    private static async Task<ItemDto> Add(HttpClient client, string name, string? quantity = null)
+    {
+        (await client.PostAsJsonAsync("/api/shopping", new { name, quantity })).EnsureSuccessStatusCode();
+        return (await List(client))!.Last();
+    }
+
+    private static async Task Edit(HttpClient client, ItemDto item, object change) =>
+        (await client.PatchAsJsonAsync($"/api/shopping/{item.Id}", change)).EnsureSuccessStatusCode();
+
+    [Fact]
+    public async Task A_name_and_quantity_can_be_corrected()
+    {
+        var mom = await Owner("Mom");
+        var item = await Add(mom, "Mlik", "2 L");
+
+        await Edit(mom, item, new { name = " Milk ", quantity = "3 L" });
+
+        var edited = Assert.Single((await List(mom))!);
+        Assert.Equal((item.Id, "Milk", "3 L", false), (edited.Id, edited.Name, edited.Quantity, edited.Checked));
+        Assert.Equal([new SuggestionDto("Milk", "3 L")], await Suggestions(mom));
+
+        await Edit(mom, item, new { quantity = "" });
+
+        Assert.Null(Assert.Single((await List(mom))!).Quantity);
+        Assert.Equal([new SuggestionDto("Milk", null)], await Suggestions(mom));
+    }
+
+    [Fact]
+    public async Task A_misspelling_is_forgotten_even_if_it_was_added_more_than_once()
+    {
+        var mom = await Owner("Mom");
+        await Add(mom, "Tomatos");
+        var item = await Add(mom, "Tomatos");
+
+        await Edit(mom, item, new { name = "Tomatoes" });
+
+        Assert.Equal("Tomatoes", Assert.Single((await Suggestions(mom))!).Name);
+    }
+
+    [Fact]
+    public async Task Changing_an_item_to_something_else_keeps_a_much_used_name()
+    {
+        var mom = await Owner("Mom");
+        await Add(mom, "Milk", "2 L");
+        var item = await Add(mom, "Milk");
+
+        await Edit(mom, item, new { name = "Oat milk" });
+
+        Assert.Equal(["Oat milk", "Milk"], (await Suggestions(mom))!.Select(s => s.Name));
+    }
+
+    [Fact]
+    public async Task A_change_of_capitals_updates_the_suggestion()
+    {
+        var mom = await Owner("Mom");
+        var item = await Add(mom, "milk", "2 L");
+
+        await Edit(mom, item, new { name = "Milk" });
+
+        Assert.Equal([new SuggestionDto("Milk", "2 L")], await Suggestions(mom));
+    }
+
+    [Fact]
+    public async Task An_edit_cannot_blank_a_name_or_reach_another_households_suggestions()
+    {
+        var mom = await Owner("Mom");
+        var neighbour = await Owner("Neighbour");
+        var ours = await Add(mom, "Mlik");
+        var theirs = await Add(neighbour, "Mlik");
+
+        var blank = await mom.PatchAsJsonAsync($"/api/shopping/{ours.Id}", new { name = "  " });
+        await Edit(neighbour, theirs, new { name = "Milk" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+        Assert.Equal("Mlik", Assert.Single((await Suggestions(mom))!).Name);
+    }
+
+    [Theory]
+    [InlineData("Mlik", "Milk", true)]
+    [InlineData("Brad", "Bread", true)]
+    [InlineData("Yohgurt", "Yoghurt", true)]
+    [InlineData("Milk", "Oat milk", false)]
+    [InlineData("Milk", "Eggs", false)]
+    [InlineData("Rice", "Ricotta", false)]
+    public void Only_close_spellings_count_as_corrections(string before, string after, bool expected) =>
+        Assert.Equal(expected, ShoppingEndpoints.IsRespelling(before, after));
 
     [Fact]
     public async Task Suggestions_need_a_signed_in_user()

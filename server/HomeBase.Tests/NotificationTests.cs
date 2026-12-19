@@ -37,6 +37,126 @@ public class NotificationTests(AppFixture fixture)
     private static Task<List<ReminderDto>?> List(Person person) =>
         person.Client.GetFromJsonAsync<List<ReminderDto>>("/api/reminders");
 
+    private static Task<HttpResponseMessage> Change(
+        Person from, Guid id, DateTimeOffset dueAt, string repeat = "Never", string title = "Take bins out", params Guid[] who) =>
+        from.Client.PutAsJsonAsync($"/api/reminders/{id}", new { title, dueAt, repeat, assigneeIds = who });
+
+    [Fact]
+    public async Task Another_family_member_can_change_what_and_who()
+    {
+        var (mom, sam) = await Family();
+        var due = DateTimeOffset.UtcNow.AddHours(1);
+        await Remind(mom, due, "Never", mom.Id);
+        var id = Assert.Single((await List(mom))!).Id;
+
+        (await Change(sam, id, due, title: "Water plants", who: [mom.Id, sam.Id])).EnsureSuccessStatusCode();
+
+        var edited = Assert.Single((await List(mom))!);
+        Assert.Equal("Water plants", edited.Title);
+        Assert.Equal(new[] { mom.Id, sam.Id }.Order(), edited.AssigneeIds.Order());
+
+        (await Change(sam, id, due, title: "Water plants", who: [sam.Id])).EnsureSuccessStatusCode();
+        await fixture.RunJob(due.AddSeconds(1));
+
+        Assert.Equal("Water plants", Assert.Single(fixture.Push.To(sam.Phone)).Body);
+        Assert.Empty(fixture.Push.To(mom.Phone));
+    }
+
+    [Fact]
+    public async Task A_new_time_moves_the_alert()
+    {
+        var (mom, sam) = await Family();
+        var due = DateTimeOffset.UtcNow.AddHours(1);
+        await Remind(mom, due, "Never", sam.Id);
+        var id = Assert.Single((await List(mom))!).Id;
+
+        (await Change(mom, id, due.AddHours(2), who: [sam.Id])).EnsureSuccessStatusCode();
+
+        await fixture.RunJob(due.AddSeconds(1));
+        Assert.Empty(fixture.Push.To(sam.Phone));
+        await fixture.RunJob(due.AddHours(2).AddSeconds(1));
+        Assert.Single(fixture.Push.To(sam.Phone));
+    }
+
+    [Fact]
+    public async Task A_sent_reminder_alerts_again_only_if_its_time_changes()
+    {
+        var (mom, sam) = await Family();
+        var due = DateTimeOffset.UtcNow.AddHours(1);
+        await Remind(mom, due, "Never", sam.Id);
+        var id = Assert.Single((await List(mom))!).Id;
+        await fixture.RunJob(due.AddSeconds(1));
+
+        (await Change(mom, id, due, title: "Bins", who: [sam.Id])).EnsureSuccessStatusCode();
+        await fixture.RunJob(due.AddMinutes(1));
+        Assert.Single(fixture.Push.To(sam.Phone));
+
+        (await Change(mom, id, due.AddDays(1), who: [sam.Id])).EnsureSuccessStatusCode();
+        await fixture.RunJob(due.AddDays(1).AddSeconds(1));
+        Assert.Equal(2, fixture.Push.To(sam.Phone).Count);
+    }
+
+    [Fact]
+    public async Task Repeating_can_be_turned_on_and_off()
+    {
+        var (mom, sam) = await Family();
+        var due = DateTimeOffset.UtcNow.AddHours(1);
+        await Remind(mom, due, "Never", sam.Id);
+        var id = Assert.Single((await List(mom))!).Id;
+
+        (await Change(mom, id, due, "Daily", who: [sam.Id])).EnsureSuccessStatusCode();
+        await fixture.RunJob(due.AddSeconds(1));
+        var next = Assert.Single((await List(mom))!);
+        Assert.Equal("Daily", next.Repeat);
+        Assert.Equal(due.AddDays(1), next.DueAt, TimeSpan.FromSeconds(1));
+
+        (await Change(mom, id, next.DueAt, who: [sam.Id])).EnsureSuccessStatusCode();
+        await fixture.RunJob(due.AddDays(1).AddSeconds(1));
+        await fixture.RunJob(due.AddDays(2).AddSeconds(1));
+
+        Assert.Equal(2, fixture.Push.To(sam.Phone).Count);
+    }
+
+    [Fact]
+    public async Task Changing_the_time_of_day_keeps_the_day_of_the_month()
+    {
+        var (mom, _) = await Family();
+        // 31 January at 08:00 in the household's time zone, a couple of years ahead.
+        var first = new DateTimeOffset(DateTime.UtcNow.Year + 2, 1, 31, 8, 0, 0, TimeSpan.FromHours(2)).ToUniversalTime();
+        await Remind(mom, first, "Monthly");
+        var id = Assert.Single((await List(mom))!).Id;
+        await fixture.RunJob(first.AddSeconds(1));
+        var february = Assert.Single((await List(mom))!).DueAt;
+
+        (await Change(mom, id, february.AddHours(1), "Monthly")).EnsureSuccessStatusCode();
+        await fixture.RunJob(february.AddHours(1).AddSeconds(1));
+
+        var march = new DateTimeOffset(first.Year, 3, 31, 9, 0, 0, TimeSpan.FromHours(2));
+        Assert.Equal(march, Assert.Single((await List(mom))!).DueAt);
+    }
+
+    [Fact]
+    public async Task A_reminder_cannot_be_changed_by_outsiders_or_to_something_invalid()
+    {
+        var (mom, _) = await Family();
+        var (neighbour, _) = await Family();
+        var due = DateTimeOffset.UtcNow.AddHours(1);
+        await Remind(mom, due);
+        var before = Assert.Single((await List(mom))!);
+
+        var outsider = await Change(neighbour, before.Id, due, title: "Changed");
+        var past = await Change(mom, before.Id, DateTimeOffset.UtcNow.AddHours(-1));
+        var blank = await Change(mom, before.Id, due, title: " ");
+        var stranger = await Change(mom, before.Id, due, who: [neighbour.Id]);
+
+        Assert.Equal(HttpStatusCode.NotFound, outsider.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, past.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, stranger.StatusCode);
+        var after = Assert.Single((await List(mom))!);
+        Assert.Equal((before.Title, before.DueAt), (after.Title, after.DueAt));
+    }
+
     [Fact]
     public async Task A_due_reminder_is_sent_once_to_the_people_it_is_for()
     {

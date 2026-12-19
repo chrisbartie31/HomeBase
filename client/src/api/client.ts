@@ -7,11 +7,12 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = void>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function api<T = void>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
     response = await fetch(path, {
       method,
+      signal,
       headers: {
         'X-HomeBase': '1',
         ...(body ? { 'Content-Type': 'application/json' } : {}),

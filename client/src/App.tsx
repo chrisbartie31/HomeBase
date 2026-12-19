@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, message } from './api/client'
+import { clearWaiting, useSendWaiting } from './api/outbox'
 import { clearSaved, readSaved, saver } from './api/saved'
 import { TabBar, type Tab } from './components/TabBar'
 import { UndoToast } from './components/UndoToast'
@@ -24,7 +25,7 @@ function Splash() {
   )
 }
 
-type Me = { id: string; displayName: string; household: { name: string } | null }
+type Me = { id: string; displayName: string; household: { id: string; name: string } | null }
 type State =
   | { kind: 'loading' }
   | { kind: 'signedOut' }
@@ -85,6 +86,9 @@ export default function App() {
 
   useEffect(refresh, [refresh])
 
+  const me = state.kind === 'signedIn' ? state.me : undefined
+  useSendWaiting(me?.id, me?.household?.id)
+
   const offline = state.kind === 'signedIn' && state.stale === 'offline'
   useEffect(() => {
     if (!offline) return
@@ -107,6 +111,7 @@ export default function App() {
     await turnOff().catch(() => {})
     await api('/api/auth/logout', 'POST').catch(() => {})
     clearSaved()
+    clearWaiting()
     setState({ kind: 'loading' })
     setTab('shopping')
     refresh()
@@ -142,7 +147,7 @@ export default function App() {
           )}
         </p>
       )}
-      {tab === 'shopping' && <ShoppingScreen />}
+      {tab === 'shopping' && <ShoppingScreen userId={state.me.id} householdId={state.me.household.id} />}
       {tab === 'reminders' && <RemindersScreen myId={state.me.id} />}
       {tab === 'family' && <FamilyScreen onSignOut={signOut} />}
       <UndoToast />

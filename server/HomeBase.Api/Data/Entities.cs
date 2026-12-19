@@ -64,6 +64,17 @@ public class ShoppingName
     public DateTimeOffset LastAddedAt { get; set; }
 }
 
+/// <summary>
+/// An add the server has already taken. Kept after the item is removed, so a phone
+/// that never heard the reply cannot bring it back.
+/// </summary>
+public class ReceivedAdd
+{
+    public Guid HouseholdId { get; set; }
+    public Guid ClientId { get; set; }
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
 /// <summary>One phone that has turned notifications on.</summary>
 public class PushDevice
 {

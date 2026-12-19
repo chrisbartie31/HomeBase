@@ -88,8 +88,15 @@ p.code { padding: 1rem; }
 .tick input:checked { background: var(--accent); }
 .tick input:checked::after { content: '✓'; display: block; color: #fff; font-size: 0.875rem; line-height: 1.25rem; text-align: center; }
 .tick small { display: block; color: var(--muted); }
+/* Only shows if sending takes more than a moment. */
+.waiting { animation: appear 0.3s 1s both; }
+.tick small.refused { color: var(--bad); }
 .done .name { text-decoration: line-through; color: var(--muted); }
-.remove { width: 2.75rem; height: 2.75rem; border: 0; background: none; color: var(--muted); font-size: 1.5rem; }
+.remove, .edit-button { flex: none; width: 2.75rem; height: 2.75rem; border: 0; background: none; color: var(--muted); font-size: 1.5rem; }
+.edit-button { font-size: 1.25rem; margin-right: -0.75rem; }
+.edit { margin: 0.75rem 0; }
+.pair { display: flex; gap: 0.5rem; }
+.pair .button { margin: 0; }
 
 .tabs {
   position: fixed;

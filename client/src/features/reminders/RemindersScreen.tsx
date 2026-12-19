@@ -5,16 +5,15 @@ import { readSaved, saver } from '../../api/saved'
 import { SkeletonList } from '../../components/Skeleton'
 import { removeWithUndo, useRemovals } from '../../components/undo'
 import { NotificationBanner } from '../notifications/NotificationBanner'
-import { NewReminder, type Member } from './NewReminder'
+import { ReminderForm, type Member, type Reminder } from './ReminderForm'
 import { whenLabel } from './when'
-
-type Reminder = { id: string; title: string; dueAt: string; repeat: string; assigneeIds: string[] }
 
 export function RemindersScreen({ myId }: { myId: string }) {
   const [reminders, setReminders] = useState(() => readSaved<Reminder[]>('reminders'))
   const [members, setMembers] = useState(() => readSaved<{ members: Member[] }>('household')?.members ?? [])
   const [everyone, setEveryone] = useState(false)
-  const [adding, setAdding] = useState(false)
+  // 'new' while adding, or the reminder being edited.
+  const [form, setForm] = useState<Reminder | 'new' | null>(null)
   const [error, setError] = useState('')
   const { hidden } = useRemovals()
 
@@ -45,13 +44,14 @@ export function RemindersScreen({ myId }: { myId: string }) {
     load()
   }
 
-  if (adding)
+  if (form)
     return (
-      <NewReminder
+      <ReminderForm
         members={members}
         myId={myId}
+        reminder={form === 'new' ? undefined : form}
         onClose={() => {
-          setAdding(false)
+          setForm(null)
           load()
         }}
       />
@@ -79,7 +79,7 @@ export function RemindersScreen({ myId }: { myId: string }) {
           Everyone
         </button>
       </div>
-      <button className="button" onClick={() => setAdding(true)}>
+      <button className="button" onClick={() => setForm('new')}>
         New reminder
       </button>
       {error && <p role="alert">{error}</p>}
@@ -111,6 +111,9 @@ export function RemindersScreen({ myId }: { myId: string }) {
                   </small>
                 </span>
                 {due < new Date() && <span className="pill bad">Overdue</span>}
+                <button className="edit-button" aria-label={`Edit ${reminder.title}`} onClick={() => setForm(reminder)}>
+                  ✎
+                </button>
                 <button
                   className="remove"
                   aria-label={`Remove ${reminder.title}`}
