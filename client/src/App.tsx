@@ -4,6 +4,7 @@ import { clearWaiting, useSendWaiting } from './api/outbox'
 import { clearSaved, readSaved, saver } from './api/saved'
 import { TabBar, type Tab } from './components/TabBar'
 import { UndoToast } from './components/UndoToast'
+import { useKeyboardInset } from './components/viewport'
 import { AuthScreen } from './features/auth/AuthScreen'
 import { FamilyScreen } from './features/household/FamilyScreen'
 import { JoinScreen } from './features/household/JoinScreen'
@@ -46,6 +47,8 @@ export default function App() {
     new URLSearchParams(location.search).get('tab') === 'reminders' ? 'reminders' : 'shopping',
   )
   const [showInstall, setShowInstall] = useState(needsInstall)
+
+  useKeyboardInset()
 
   // Only the newest check may change the screen.
   const latest = useRef(0)

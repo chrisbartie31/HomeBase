@@ -149,7 +149,7 @@ test('suggests saved names while the server is waking, leaving out what is liste
   fireEvent.change(screen.getByLabelText('Item'), { target: { value: 'Mi' } })
 
   const offered = within(screen.getByRole('list', { name: 'Suggestions' })).getAllByRole('button')
-  expect(offered.map((b) => b.textContent)).toEqual(['Milk2 L+', 'Oat milk+'])
+  expect(offered.map((b) => b.textContent)).toEqual(['Milk2 L', 'Oat milk'])
 })
 
 test('adds a suggestion with its usual quantity in one tap', async () => {

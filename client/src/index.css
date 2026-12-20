@@ -6,10 +6,45 @@
   --line: #e6e2da;
   --accent: #1f6f5c;
   --accent-soft: #e3f1ec;
+  --on-accent: #ffffff;
   --bad: #a83232;
+  --bad-soft: #fbe6e6;
+  /* The chosen option in a row of choices. */
+  --raised: #ffffff;
+  --shine: #f1eee8;
+  --toast-bg: #1f2933;
+  --toast-ink: #ffffff;
+  --toast-action: #9fe0cc;
+  --shadow: 0 1px 2px rgb(31 41 51 / 6%), 0 4px 14px rgb(31 41 51 / 5%);
+  /* Height of the tab bar, so things can sit just above it. */
+  --tabs: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+  /* Lets date pickers, checkboxes and the keyboard match the theme. */
+  color-scheme: light dark;
   font-family: -apple-system, 'Segoe UI', sans-serif;
   background: var(--bg);
   color: var(--ink);
+}
+
+/* Follows the phone's Appearance setting. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101413;
+    --card: #1b211f;
+    --ink: #e8edeb;
+    --muted: #a2aea8;
+    --line: #303a36;
+    --accent: #62c9ab;
+    --accent-soft: #1c352e;
+    --on-accent: #06241c;
+    --bad: #ff9c9c;
+    --bad-soft: #43201f;
+    --raised: #4a5752;
+    --shine: #3d4944;
+    --toast-bg: #e8edeb;
+    --toast-ink: #17201d;
+    --toast-action: #0f5c49;
+    --shadow: none;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -18,10 +53,11 @@ body { margin: 0; }
 main {
   max-width: 28rem;
   margin: 0 auto;
-  padding: max(1.5rem, env(safe-area-inset-top)) 1rem calc(6rem + env(safe-area-inset-bottom));
+  /* Room at the end so the last row can be scrolled clear of the add bar, tabs and toast. */
+  padding: max(1.5rem, env(safe-area-inset-top)) 1rem calc(var(--tabs) + var(--dock, 0px) + 4.5rem);
 }
 
-h1 { margin: 0 0 0.5rem; }
+h1 { margin: 0 0 0.5rem; font-size: 2.125rem; letter-spacing: -0.02em; }
 h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 1.25rem 0 0.5rem; }
 .muted { color: var(--muted); }
 [role='alert'] { color: var(--bad); }
@@ -45,15 +81,16 @@ input {
   background: var(--card);
   color: inherit;
 }
+input::placeholder { color: var(--muted); }
 
 button { cursor: pointer; }
 .button {
   min-height: 3rem;
   width: 100%;
   border: 1.5px solid var(--accent);
-  border-radius: 0.75rem;
+  border-radius: 0.875rem;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
   margin-bottom: 0.5rem;
 }
@@ -61,7 +98,7 @@ button { cursor: pointer; }
 .button:disabled { opacity: 0.6; }
 .link { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 0.75rem 0; }
 
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 0.875rem; padding: 0; margin: 0 0 0.75rem; }
+.card { background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 1.125rem; padding: 0; margin: 0 0 0.75rem; }
 ul.card { list-style: none; }
 .steps { padding: 1rem 1rem 1rem 2.25rem; line-height: 2.2; }
 .code { font-size: 1.75rem; font-weight: 700; letter-spacing: 0.2em; text-align: center; text-transform: uppercase; }
@@ -71,29 +108,33 @@ p.code { padding: 1rem; }
 .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pill { font-size: 0.75rem; font-weight: 600; padding: 0.25rem 0.6rem; border-radius: 1rem; background: var(--accent-soft); color: var(--accent); }
 
-.add { flex-direction: row; gap: 0.5rem; }
+/* Add bar fixed above the tab bar, within reach of a thumb. Suggestions open upwards from it. */
+.dock { position: fixed; left: 0; right: 0; bottom: var(--tabs); z-index: 1; padding: 0.5rem max(1rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left)); background: var(--bg); border-top: 1px solid var(--line); }
+.dock > * { max-width: 26rem; margin-left: auto; margin-right: auto; }
+.add { flex-direction: row; gap: 0.5rem; margin-top: 0; margin-bottom: 0; }
 .add .qty { width: 5rem; flex: none; }
-.add .button { width: 3rem; flex: none; margin: 0; font-size: 1.5rem; }
+.add .button { display: grid; place-items: center; width: 3rem; flex: none; margin: 0; padding: 0; }
 
-.suggestions { margin-top: -0.5rem; overflow: hidden; }
-.suggestions li { border-bottom: 1px solid var(--line); }
-.suggestions li:last-child { border-bottom: 0; }
+/* The best match is nearest the field, so the list is drawn bottom-up. */
+.suggestions { display: flex; flex-direction: column-reverse; max-height: calc(var(--visible, 100dvh) - 9rem); overflow-y: auto; margin-top: 0; margin-bottom: 0.5rem; }
+.suggestions li { flex: none; border-top: 1px solid var(--line); }
+.suggestions li:last-child { border-top: 0; }
 .suggestions button { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 3rem; padding: 0.5rem 0.75rem; border: 0; background: none; color: inherit; text-align: left; }
 .suggestions button:active { background: var(--accent-soft); }
 .suggestions small { color: var(--muted); }
-.suggestions [aria-hidden] { color: var(--accent); font-size: 1.5rem; font-weight: 600; }
+.suggestions svg { flex: none; color: var(--accent); }
 
 .tick { flex-direction: row; align-items: center; gap: 0.75rem; padding: 0.5rem 0; font-size: 1rem; }
 .tick input { appearance: none; flex: none; width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; border: 2px solid var(--accent); border-radius: 50%; }
 .tick input:checked { background: var(--accent); }
-.tick input:checked::after { content: '✓'; display: block; color: #fff; font-size: 0.875rem; line-height: 1.25rem; text-align: center; }
+.tick input:checked::after { content: ''; display: block; width: 0.4rem; height: 0.7rem; margin: 0.2rem auto 0; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .tick small { display: block; color: var(--muted); }
 /* Only shows if sending takes more than a moment. */
 .waiting { animation: appear 0.3s 1s both; }
 .tick small.refused { color: var(--bad); }
 .done .name { text-decoration: line-through; color: var(--muted); }
-.remove, .edit-button { flex: none; width: 2.75rem; height: 2.75rem; border: 0; background: none; color: var(--muted); font-size: 1.5rem; }
-.edit-button { font-size: 1.25rem; margin-right: -0.75rem; }
+.remove, .edit-button { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; color: var(--muted); }
+.edit-button { margin-right: -0.75rem; }
 .edit { margin: 0.75rem 0; }
 .pair { display: flex; gap: 0.5rem; }
 .pair .button { margin: 0; }
@@ -101,20 +142,22 @@ p.code { padding: 1rem; }
 .tabs {
   position: fixed;
   inset: auto 0 0;
+  z-index: 1;
   display: flex;
   background: var(--card);
   border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
 }
-.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; min-height: 3.5rem; border: 0; background: none; color: var(--muted); font-size: 0.75rem; padding: 0.4rem; }
-.tabs button span { font-size: 1.25rem; }
+.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; height: 3.5rem; border: 0; background: none; color: var(--muted); font-size: 0.75rem; padding: 0; }
+.tabs button span { display: grid; place-items: center; width: 3.25rem; height: 1.75rem; border-radius: 1rem; }
+.tabs button[aria-current] span { background: var(--accent-soft); }
 .tabs button[aria-current] { color: var(--accent); font-weight: 700; }
 
 .banner { background: var(--accent-soft); border-radius: 0.75rem; padding: 0.25rem 0.75rem; margin: 0.75rem 0; }
 .banner p { margin: 0.5rem 0; }
 .segments { display: flex; gap: 3px; background: var(--line); border-radius: 0.75rem; padding: 3px; margin-bottom: 0.75rem; }
 .segments button { flex: 1; min-height: 2.75rem; border: 0; border-radius: 0.6rem; background: none; color: inherit; }
-.segments button[aria-pressed='true'] { background: var(--card); font-weight: 600; }
+.segments button[aria-pressed='true'] { background: var(--raised); font-weight: 600; }
 form .segments { margin: 0; }
 form h2 { margin: 0.25rem 0 -0.25rem; }
 .choice { flex-direction: row; align-items: center; gap: 0.75rem; min-height: 2.75rem; font-size: 1rem; }
@@ -122,18 +165,18 @@ form h2 { margin: 0.25rem 0 -0.25rem; }
 .text { padding: 0.5rem 0; }
 .text small { display: block; color: var(--muted); }
 .circle { flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 2px solid var(--accent); background: none; }
-.pill.bad { background: #fbe6e6; color: var(--bad); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
 input[type='date'], input[type='time'] { appearance: none; min-width: 0; }
 
 .splash { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; text-align: center; }
 .splash img { border-radius: 22%; animation: breathe 1.8s ease-in-out infinite; }
 .splash h1 { margin: 0.5rem 0 0; }
-.splash p { margin: 0; color: #6b6b66; }
+.splash p { margin: 0; color: var(--muted); }
 @keyframes breathe { 50% { transform: scale(1.06); opacity: 0.85; } }
 @media (prefers-reduced-motion: reduce) { .splash img { animation: none; } }
 
 /* Placeholders while lists load */
-.bone { display: block; background: linear-gradient(90deg, var(--line) 25%, #f1eee8 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 0.4rem; }
+.bone { display: block; background: linear-gradient(90deg, var(--line) 25%, var(--shine) 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 0.4rem; }
 .bone.dot { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; }
 .bone.line { height: 0.9rem; margin: 0.3rem 0; }
 .bone.line.short { width: 35%; height: 0.7rem; }
@@ -142,10 +185,16 @@ input[type='date'], input[type='time'] { appearance: none; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
 
 /* Undo toast, sitting above the tab bar */
-.toast { position: fixed; left: 0.75rem; right: 0.75rem; bottom: calc(4.5rem + env(safe-area-inset-bottom)); max-width: 26rem; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0 0.5rem 0 1rem; min-height: 3rem; border-radius: 0.75rem; background: var(--ink); color: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / 25%); }
+.toast { position: fixed; left: 0.75rem; right: 0.75rem; bottom: calc(var(--tabs) + var(--dock, 0px) + 0.5rem); z-index: 2; max-width: 26rem; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0 0.5rem 0 1rem; min-height: 3rem; border-radius: 0.75rem; background: var(--toast-bg); color: var(--toast-ink); box-shadow: 0 4px 16px rgb(0 0 0 / 25%); }
 .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toast button { flex: none; min-width: 3.5rem; min-height: 2.75rem; border: 0; background: none; color: #9fe0cc; font-weight: 700; }
+.toast button { flex: none; min-width: 3.5rem; min-height: 2.75rem; border: 0; background: none; color: var(--toast-action); font-weight: 700; }
 
 /* Bigger touch area than the small round button you see */
 .circle { position: relative; }
 .circle::before { content: ''; position: absolute; inset: -0.75rem; }
+
+/* With the keyboard up, the tabs step aside and the add bar sits on the keyboard. */
+.keyboard .tabs { display: none; }
+.keyboard .dock { bottom: var(--keyboard); }
+.keyboard .toast { bottom: calc(var(--keyboard) + var(--dock, 0px) + 0.5rem); }
+.keyboard main { padding-bottom: calc(var(--keyboard) + var(--dock, 0px) + 4.5rem); }

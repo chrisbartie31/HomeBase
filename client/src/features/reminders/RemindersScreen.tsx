@@ -3,6 +3,7 @@ import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
 import { readSaved, saver } from '../../api/saved'
 import { SkeletonList } from '../../components/Skeleton'
+import { CloseIcon, PencilIcon } from '../../components/Icons'
 import { removeWithUndo, useRemovals } from '../../components/undo'
 import { NotificationBanner } from '../notifications/NotificationBanner'
 import { ReminderForm, type Member, type Reminder } from './ReminderForm'
@@ -112,14 +113,14 @@ export function RemindersScreen({ myId }: { myId: string }) {
                 </span>
                 {due < new Date() && <span className="pill bad">Overdue</span>}
                 <button className="edit-button" aria-label={`Edit ${reminder.title}`} onClick={() => setForm(reminder)}>
-                  ✎
+                  <PencilIcon />
                 </button>
                 <button
                   className="remove"
                   aria-label={`Remove ${reminder.title}`}
                   onClick={() => removeWithUndo(reminder.id, reminder.title, () => change(reminder.id, 'DELETE'))}
                 >
-                  ×
+                  <CloseIcon />
                 </button>
               </li>
             )

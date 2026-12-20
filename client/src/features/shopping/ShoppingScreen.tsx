@@ -4,7 +4,9 @@ import { useLive } from '../../api/live'
 import { addWaiting, removeWaiting, useSent, useWaiting, wasRemoved, type Owner, type Sent } from '../../api/outbox'
 import { readSaved, saver } from '../../api/saved'
 import { SkeletonList } from '../../components/Skeleton'
+import { CloseIcon, PencilIcon, PlusIcon } from '../../components/Icons'
 import { removeWithUndo, useRemovals } from '../../components/undo'
+import { useDockHeight } from '../../components/viewport'
 import { matching, useSuggestions } from './suggestions'
 
 export type Item = { id: string; name: string; quantity: string | null; addedBy: string; checked: boolean }
@@ -20,6 +22,7 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
   // The item being edited, as it was when the form opened and as typed since.
   const [edit, setEdit] = useState<{ was: Item; name: string; quantity: string } | null>(null)
   const newest = useRef(0)
+  const dock = useDockHeight()
   const { hidden } = useRemovals()
   const [known, loadSuggestions] = useSuggestions()
   const waiting = useWaiting({ userId, householdId })
@@ -160,7 +163,7 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
             disabled={item.waiting}
             onClick={() => setEdit({ was: item, name: item.name, quantity: item.quantity ?? '' })}
           >
-            ✎
+            <PencilIcon />
           </button>
           <button
             className="remove"
@@ -171,7 +174,7 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
               )
             }
           >
-            ×
+            <CloseIcon />
           </button>
         </li>
       ))}
@@ -181,34 +184,9 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
   return (
     <main>
       <h1>Shopping</h1>
-      <form className="add" onSubmit={submit}>
-        <input aria-label="Item" placeholder="Add an item" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-        <input aria-label="Quantity" placeholder="Qty" className="qty" value={quantity} maxLength={50} onChange={(e) => setQuantity(e.target.value)} />
-        <button className="button" aria-label="Add">
-          +
-        </button>
-      </form>
-      {suggestions.length > 0 && (
-        <ul className="card suggestions" aria-label="Suggestions">
-          {suggestions.map((s) => (
-            <li key={s.name}>
-              <button
-                type="button"
-                // Keeps the keyboard open for the next item.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => add(s.name, quantity.trim() || s.quantity || '')}
-              >
-                <span className="grow">{s.name}</span>
-                <small>{quantity.trim() || s.quantity}</small>
-                <span aria-hidden="true">+</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       {error && <p role="alert">{error}</p>}
       {!items && visible.length === 0 && <SkeletonList />}
-      {items && visible.length === 0 && <p className="muted">Nothing to buy. Add the first item above.</p>}
+      {items && visible.length === 0 && <p className="muted">Nothing to buy. Add the first item below.</p>}
       {toBuy.length > 0 && (
         <>
           <h2>To buy ({toBuy.length})</h2>
@@ -221,6 +199,35 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
           {list(inTrolley)}
         </>
       )}
+      {/* Out of the way while an item is being edited, so it can't cover those fields. */}
+      <div className="dock" ref={dock} hidden={edit !== null}>
+        {suggestions.length > 0 && (
+          <ul className="card suggestions" aria-label="Suggestions">
+            {suggestions.map((s) => (
+              <li key={s.name}>
+                <button
+                  type="button"
+                  // Keeps the keyboard open for the next item.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => add(s.name, quantity.trim() || s.quantity || '')}
+                >
+                  <span className="grow">{s.name}</span>
+                  <small>{quantity.trim() || s.quantity}</small>
+                  <PlusIcon />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form className="add" onSubmit={submit}>
+          <input aria-label="Item" placeholder="Add an item" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          <input aria-label="Quantity" placeholder="Qty" className="qty" value={quantity} maxLength={50} onChange={(e) => setQuantity(e.target.value)} />
+          {/* Not taking focus keeps the keyboard, and so the bar, where it is. */}
+          <button className="button" aria-label="Add" onMouseDown={(e) => e.preventDefault()}>
+            <PlusIcon />
+          </button>
+        </form>
+      </div>
     </main>
   )
 }
