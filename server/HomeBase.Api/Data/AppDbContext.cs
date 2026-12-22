@@ -9,6 +9,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 {
     public DbSet<Household> Households => Set<Household>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<PasswordResetCode> PasswordResetCodes => Set<PasswordResetCode>();
     public DbSet<ShoppingItem> ShoppingItems => Set<ShoppingItem>();
     public DbSet<ShoppingName> ShoppingNames => Set<ShoppingName>();
     public DbSet<ReceivedAdd> ReceivedAdds => Set<ReceivedAdd>();
@@ -37,6 +38,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             membership.HasKey(m => m.UserId);
             membership.HasOne(m => m.User).WithOne().HasForeignKey<Membership>(m => m.UserId);
             membership.HasIndex(m => m.HouseholdId);
+        });
+
+        builder.Entity<PasswordResetCode>(reset =>
+        {
+            reset.HasKey(r => r.UserId);
+            reset.HasOne(r => r.User).WithOne().HasForeignKey<PasswordResetCode>(r => r.UserId);
         });
 
         builder.Entity<ShoppingItem>(item =>

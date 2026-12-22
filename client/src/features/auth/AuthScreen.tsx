@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { api, message } from '../../api/client'
 
+type Mode = 'signIn' | 'create' | 'reset'
+
+const PATHS = { signIn: '/api/auth/login', create: '/api/auth/register', reset: '/api/auth/reset' }
+const ACTIONS = { signIn: 'Sign in', create: 'Create account', reset: 'Save new password' }
+
 export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
-  const [creating, setCreating] = useState(false)
+  const [mode, setMode] = useState<Mode>('signIn')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -12,7 +17,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true)
     setError('')
     try {
-      await api(creating ? '/api/auth/register' : '/api/auth/login', 'POST', fields)
+      await api(PATHS[mode], 'POST', fields)
       onSignedIn()
     } catch (e) {
       setError(message(e))
@@ -20,12 +25,23 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
     }
   }
 
+  function show(next: Mode) {
+    setMode(next)
+    setError('')
+  }
+
   return (
     <main>
       <h1>HomeBase</h1>
       <p className="muted">Your family's lists and reminders.</p>
+      {mode === 'reset' && (
+        <p>
+          Ask the owner of your household to open Family in HomeBase and tap “Reset password” next to your name. Then
+          enter the code they get.
+        </p>
+      )}
       <form onSubmit={submit}>
-        {creating && (
+        {mode === 'create' && (
           <label>
             Your name
             <input name="displayName" autoComplete="given-name" maxLength={40} required />
@@ -35,30 +51,36 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
           Email
           <input name="email" type="email" autoComplete="email" required />
         </label>
+        {mode === 'reset' && (
+          <label>
+            Code
+            <input name="code" className="code" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" required />
+          </label>
+        )}
         <label>
-          Password
+          {mode === 'reset' ? 'New password' : 'Password'}
           <input
+            key={mode}
             name="password"
             type="password"
-            autoComplete={creating ? 'new-password' : 'current-password'}
-            minLength={creating ? 8 : undefined}
+            autoComplete={mode === 'signIn' ? 'current-password' : 'new-password'}
+            minLength={mode === 'signIn' ? undefined : 8}
             required
           />
         </label>
         {error && <p role="alert">{error}</p>}
         <button className="button" disabled={busy}>
-          {creating ? 'Create account' : 'Sign in'}
+          {ACTIONS[mode]}
         </button>
       </form>
-      <button
-        className="button ghost"
-        onClick={() => {
-          setCreating(!creating)
-          setError('')
-        }}
-      >
-        {creating ? 'I already have an account' : 'Create an account'}
+      <button className="button ghost" onClick={() => show(mode === 'signIn' ? 'create' : 'signIn')}>
+        {mode === 'signIn' ? 'Create an account' : mode === 'create' ? 'I already have an account' : 'Back to sign in'}
       </button>
+      {mode === 'signIn' && (
+        <button className="link" onClick={() => show('reset')}>
+          Forgot password?
+        </button>
+      )}
     </main>
   )
 }

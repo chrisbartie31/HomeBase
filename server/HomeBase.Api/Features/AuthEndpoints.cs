@@ -9,6 +9,7 @@ public static class AuthEndpoints
 {
     public record RegisterRequest(string? DisplayName, string? Email, string? Password);
     public record LoginRequest(string? Email, string? Password);
+    public record ResetRequest(string? Email, string? Code, string? Password);
 
     public static void MapAuth(this IEndpointRouteBuilder app)
     {
@@ -45,6 +46,24 @@ public static class AuthEndpoints
             return Results.Problem(
                 result.IsLockedOut ? "Too many tries. Wait a few minutes." : "Wrong email or password.",
                 statusCode: StatusCodes.Status401Unauthorized);
+        }).RequireRateLimiting(Common.AuthRateLimit);
+
+        auth.MapPost("/reset", async (ResetRequest request, UserManager<AppUser> users, SignInManager<AppUser> signIn, PasswordResets resets) =>
+        {
+            // Checked first and without looking anyone up, so a password that is too short does not cost a try.
+            var password = request.Password ?? "";
+            foreach (var validator in users.PasswordValidators)
+            {
+                var valid = await validator.ValidateAsync(users, new AppUser(), password);
+                if (!valid.Succeeded) return Common.Invalid(valid.Errors.First().Description);
+            }
+
+            var user = await resets.Redeem(request.Email?.Trim() ?? "", request.Code ?? "", password);
+            if (user is null)
+                return Common.Invalid("That did not work. Check the email and code, or ask for a new code.");
+
+            await signIn.SignInAsync(user, isPersistent: true);
+            return Results.NoContent();
         }).RequireRateLimiting(Common.AuthRateLimit);
 
         auth.MapPost("/logout", async (SignInManager<AppUser> signIn) =>

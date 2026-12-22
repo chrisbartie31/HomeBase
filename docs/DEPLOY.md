@@ -49,4 +49,5 @@ GitHub switches scheduled workflows off after 60 days without any change to a pu
 ## Good to know
 
 - The free service sleeps after about 15 minutes without use. The first visit after that can take up to a minute.
-- There is no password reset yet, so write passwords down somewhere safe.
+- If someone forgets their password, the household's owner opens **Family**, taps **Reset password** next to their name and gives them the code. They tap **Forgot password?** on the sign-in screen. The code works once, for 30 minutes.
+- The owner can do this for themselves only while still signed in on some phone. An owner who is signed out everywhere has no way back in through the app, so the owner should write their password down somewhere safe.

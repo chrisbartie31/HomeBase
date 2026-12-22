@@ -11,9 +11,12 @@ type Household = {
   members: { userId: string; name: string; isOwner: boolean }[]
 }
 
+type ResetCode = { name: string; code: string; expiresAt: string }
+
 export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
   const [household, setHousehold] = useState(() => readSaved<Household>('household'))
   const [error, setError] = useState('')
+  const [reset, setReset] = useState<ResetCode>()
 
   const load = useCallback(() => {
     const keep = saver('household')
@@ -39,6 +42,17 @@ export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
     }
   }
 
+  async function makeResetCode(userId: string, name: string) {
+    setReset(undefined)
+    setError('')
+    try {
+      const made = await api<Omit<ResetCode, 'name'>>(`/api/household/members/${userId}/reset-code`, 'POST')
+      setReset({ name, ...made })
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
   return (
     <main>
       <h1>Family</h1>
@@ -52,9 +66,34 @@ export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
               <li key={member.userId} className="row">
                 <span className="grow">{member.name}</span>
                 {member.isOwner && <span className="pill">Owner</span>}
+                {household.isOwner && (
+                  <button
+                    className="link"
+                    aria-label={`Reset password for ${member.name}`}
+                    onClick={() => makeResetCode(member.userId, member.name)}
+                  >
+                    Reset password
+                  </button>
+                )}
               </li>
             ))}
           </ul>
+          {reset && (
+            <section aria-live="polite">
+              <h2>Password code for {reset.name}</h2>
+              <p className="card code">{reset.code}</p>
+              <p className="muted">
+                On the sign-in screen, tap “Forgot password?” and enter this code. It works once, until{' '}
+                {new Date(reset.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, and signs{' '}
+                {reset.name} out on every other phone.
+              </p>
+            </section>
+          )}
+          {household.isOwner && (
+            <p className="muted">
+              Keep your own password somewhere safe. If you are signed out on every phone, nobody can reset it for you.
+            </p>
+          )}
           <h2>Invite code</h2>
           <p className="card code">{household.inviteCode}</p>
           {household.isOwner && (

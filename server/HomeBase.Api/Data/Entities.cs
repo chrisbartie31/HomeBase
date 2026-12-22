@@ -27,6 +27,18 @@ public class Membership
     public Household Household { get; set; } = null!;
 }
 
+/// <summary>Lets one person choose a new password. Keyed by user, so a new code replaces the old one.</summary>
+public class PasswordResetCode
+{
+    public Guid UserId { get; set; }
+    public AppUser User { get; set; } = null!;
+    public required string CodeHash { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+
+    /// <summary>How many times someone has tried to use it.</summary>
+    public int Attempts { get; set; }
+}
+
 public class ShoppingItem
 {
     public Guid Id { get; set; }

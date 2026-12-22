@@ -38,6 +38,7 @@ builder.Services
 
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
 builder.Services.AddAuthorization();
+builder.Services.AddScoped<PasswordResets>();
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
@@ -50,6 +51,12 @@ builder.Services.ConfigureApplicationCookie(options =>
         : CookieSecurePolicy.Always;
     options.ExpireTimeSpan = TimeSpan.FromDays(90);
     options.SlidingExpiration = true;
+    // Checked on every request rather than every 30 minutes, so a password reset signs other phones out at once.
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        var signIn = context.HttpContext.RequestServices.GetRequiredService<SignInManager<AppUser>>();
+        if (await signIn.ValidateSecurityStampAsync(context.Principal) is null) context.RejectPrincipal();
+    };
     options.Events.OnRedirectToLogin = context =>
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;

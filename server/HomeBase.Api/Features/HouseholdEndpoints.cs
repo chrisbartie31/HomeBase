@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
 using HomeBase.Api.Data;
 using HomeBase.Api.Hubs;
 using Microsoft.AspNetCore.SignalR;
@@ -9,13 +8,8 @@ namespace HomeBase.Api.Features;
 
 public static class HouseholdEndpoints
 {
-    // No 0/O, 1/I or L, so a code is easy to read out and type.
-    private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-
     public record CreateRequest(string? Name);
     public record JoinRequest(string? Code);
-
-    private static string NewCode() => RandomNumberGenerator.GetString(CodeAlphabet, 8);
 
     public static void MapHousehold(this IEndpointRouteBuilder app)
     {
@@ -27,7 +21,7 @@ public static class HouseholdEndpoints
             if (name.Length is 0 or > 60) return Common.Invalid("Enter a household name (up to 60 characters).");
             if (await db.MembershipOf(user) is not null) return Common.Conflict("You are already in a household.");
 
-            var household = new Household { Name = name, InviteCode = NewCode() };
+            var household = new Household { Name = name, InviteCode = Common.NewCode() };
             db.Memberships.Add(new Membership { UserId = user.Id(), Household = household, Role = HouseholdRole.Owner });
             await db.SaveChangesAsync();
             return Results.NoContent();
@@ -75,10 +69,23 @@ public static class HouseholdEndpoints
             if (mine.Role != HouseholdRole.Owner) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
             var household = await db.Households.SingleAsync(h => h.Id == mine.HouseholdId);
-            household.InviteCode = NewCode();
+            household.InviteCode = Common.NewCode();
             await db.SaveChangesAsync();
             await hub.Changed(household.Id, HouseholdHub.HouseholdChanged);
             return Results.NoContent();
         });
+
+        // The owner may also make one for themselves, while still signed in on some phone.
+        group.MapPost("/members/{userId:guid}/reset-code", async (Guid userId, ClaimsPrincipal user, AppDbContext db, PasswordResets resets) =>
+        {
+            var mine = await db.MembershipOf(user);
+            if (mine is null) return Common.NotFound("You are not in a household.");
+            if (mine.Role != HouseholdRole.Owner) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!await db.Memberships.AnyAsync(m => m.UserId == userId && m.HouseholdId == mine.HouseholdId))
+                return Common.NotFound("That person is not in your household.");
+
+            var (code, expiresAt) = await resets.Create(userId);
+            return Results.Ok(new { code, expiresAt });
+        }).RequireRateLimiting(Common.AuthRateLimit);
     }
 }

@@ -138,6 +138,26 @@ namespace HomeBase.Api.Data.Migrations
                     b.ToTable("Memberships");
                 });
 
+            modelBuilder.Entity("HomeBase.Api.Data.PasswordResetCode", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("PasswordResetCodes");
+                });
+
             modelBuilder.Entity("HomeBase.Api.Data.PushDevice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -429,6 +449,17 @@ namespace HomeBase.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Household");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("HomeBase.Api.Data.PasswordResetCode", b =>
+                {
+                    b.HasOne("HomeBase.Api.Data.AppUser", "User")
+                        .WithOne()
+                        .HasForeignKey("HomeBase.Api.Data.PasswordResetCode", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("User");
                 });

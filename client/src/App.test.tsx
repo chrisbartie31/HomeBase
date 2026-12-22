@@ -373,3 +373,61 @@ test('throws away waiting items on sign out', async () => {
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
   expect(queued()).toEqual([])
 })
+
+test('sets a new password with a code from the owner', async () => {
+  let done = false
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => {
+    if (path === '/api/auth/reset') {
+      done = true
+      return new Response(null, { status: 204 })
+    }
+    if (!done) return new Response(null, { status: 401 })
+    return json(path === '/api/me' ? signedIn : [])
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+
+  fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'sam@example.test' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+  expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('sam@example.test')
+  fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'ABCD2345' } })
+  fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'a-new-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save new password' }))
+
+  expect(await screen.findByLabelText('Item')).toBeTruthy()
+  const sent = fetch.mock.calls.find(([path]) => path === '/api/auth/reset')
+  expect(JSON.parse(sent![1]!.body as string)).toEqual({
+    email: 'sam@example.test',
+    code: 'ABCD2345',
+    password: 'a-new-password',
+  })
+})
+
+const openFamily = async (isOwner: boolean) => {
+  const fetch = vi.fn(async (path: string) => {
+    if (path === '/api/me') return json(signedIn)
+    if (path === '/api/household/members/sam/reset-code')
+      return json({ code: 'WXYZ6789', expiresAt: new Date(2030, 0, 1, 14, 30).toISOString() })
+    if (path === '/api/household')
+      return json({ name: 'Our home', inviteCode: 'ABC', isOwner, members: [{ userId: 'sam', name: 'Sam', isOwner: false }] })
+    return json([])
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Family' }))
+  await screen.findByText('Sam')
+}
+
+test('shows the owner a one-time code, and never saves it on the phone', async () => {
+  await openFamily(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Reset password for Sam' }))
+
+  expect(await screen.findByText('WXYZ6789')).toBeTruthy()
+  expect(JSON.stringify({ ...localStorage })).not.toContain('WXYZ6789')
+})
+
+test('offers password codes to the owner only', async () => {
+  await openFamily(false)
+
+  expect(screen.queryByRole('button', { name: 'Reset password for Sam' })).toBeNull()
+})
