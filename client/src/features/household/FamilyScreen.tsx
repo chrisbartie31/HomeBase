@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
 import { readSaved, saver } from '../../api/saved'
+import { BackupCode, type BackupStatus } from './BackupCode'
 import { NotificationBanner } from '../notifications/NotificationBanner'
 
 type Household = {
@@ -9,6 +10,7 @@ type Household = {
   inviteCode: string
   isOwner: boolean
   members: { userId: string; name: string; isOwner: boolean }[]
+  backupCode?: BackupStatus
 }
 
 type ResetCode = { name: string; code: string; expiresAt: string }
@@ -66,7 +68,7 @@ export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
               <li key={member.userId} className="row">
                 <span className="grow">{member.name}</span>
                 {member.isOwner && <span className="pill">Owner</span>}
-                {household.isOwner && (
+                {household.isOwner && !member.isOwner && (
                   <button
                     className="link"
                     aria-label={`Reset password for ${member.name}`}
@@ -89,11 +91,7 @@ export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
               </p>
             </section>
           )}
-          {household.isOwner && (
-            <p className="muted">
-              Keep your own password somewhere safe. If you are signed out on every phone, nobody can reset it for you.
-            </p>
-          )}
+          {household.isOwner && <BackupCode status={household.backupCode ?? null} onMade={load} />}
           <h2>Invite code</h2>
           <p className="card code">{household.inviteCode}</p>
           {household.isOwner && (

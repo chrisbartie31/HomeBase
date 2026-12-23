@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using HomeBase.Api.Data;
 using HomeBase.Api.Hubs;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +11,7 @@ public static class HouseholdEndpoints
 {
     public record CreateRequest(string? Name);
     public record JoinRequest(string? Code);
+    public record BackupCodeRequest(string? Password);
 
     public static void MapHousehold(this IEndpointRouteBuilder app)
     {
@@ -53,12 +55,19 @@ public static class HouseholdEndpoints
                 .Select(m => new { m.UserId, Name = m.User.DisplayName, IsOwner = m.Role == HouseholdRole.Owner })
                 .ToListAsync();
 
+            // Only the owner can have one, and only they are told about it.
+            var backupCode = mine.Role == HouseholdRole.Owner
+                ? await db.BackupCodes.Where(b => b.UserId == mine.UserId)
+                    .Select(b => new { b.CreatedAt, b.UsedAt }).SingleOrDefaultAsync()
+                : null;
+
             return Results.Ok(new
             {
                 household.Name,
                 household.InviteCode,
                 IsOwner = mine.Role == HouseholdRole.Owner,
                 Members = members,
+                BackupCode = backupCode,
             });
         });
 
@@ -75,7 +84,7 @@ public static class HouseholdEndpoints
             return Results.NoContent();
         });
 
-        // The owner may also make one for themselves, while still signed in on some phone.
+        // Not for the owner themselves: whoever picked up their unlocked phone could take over the account.
         group.MapPost("/members/{userId:guid}/reset-code", async (Guid userId, ClaimsPrincipal user, AppDbContext db, PasswordResets resets) =>
         {
             var mine = await db.MembershipOf(user);
@@ -83,9 +92,26 @@ public static class HouseholdEndpoints
             if (mine.Role != HouseholdRole.Owner) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (!await db.Memberships.AnyAsync(m => m.UserId == userId && m.HouseholdId == mine.HouseholdId))
                 return Common.NotFound("That person is not in your household.");
+            if (userId == mine.UserId) return Common.Invalid("Use your backup code to reset your own password.");
 
             var (code, expiresAt) = await resets.Create(userId);
             return Results.Ok(new { code, expiresAt });
+        }).RequireRateLimiting(Common.AuthRateLimit);
+
+        group.MapPost("/backup-code", async (BackupCodeRequest request, ClaimsPrincipal user, AppDbContext db,
+            SignInManager<AppUser> signIn, PasswordResets resets) =>
+        {
+            var mine = await db.MembershipOf(user);
+            if (mine is null) return Common.NotFound("You are not in a household.");
+            if (mine.Role != HouseholdRole.Owner) return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+            // Being signed in is not enough. Wrong tries count towards the same lockout as signing in.
+            var me = await db.Users.SingleAsync(u => u.Id == mine.UserId);
+            var check = await signIn.CheckPasswordSignInAsync(me, request.Password ?? "", lockoutOnFailure: true);
+            if (!check.Succeeded)
+                return Common.Invalid(check.IsLockedOut ? "Too many tries. Wait a few minutes." : "That is not your current password.");
+
+            return Results.Ok(new { code = await resets.CreateBackup(mine.UserId) });
         }).RequireRateLimiting(Common.AuthRateLimit);
     }
 }

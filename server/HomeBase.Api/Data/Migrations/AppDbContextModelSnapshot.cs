@@ -92,6 +92,26 @@ namespace HomeBase.Api.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("HomeBase.Api.Data.BackupCode", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("BackupCodes");
+                });
+
             modelBuilder.Entity("HomeBase.Api.Data.Household", b =>
                 {
                     b.Property<Guid>("Id")
@@ -432,6 +452,17 @@ namespace HomeBase.Api.Data.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("HomeBase.Api.Data.BackupCode", b =>
+                {
+                    b.HasOne("HomeBase.Api.Data.AppUser", "User")
+                        .WithOne()
+                        .HasForeignKey("HomeBase.Api.Data.BackupCode", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("HomeBase.Api.Data.Membership", b =>

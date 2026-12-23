@@ -58,12 +58,13 @@ public static class AuthEndpoints
                 if (!valid.Succeeded) return Common.Invalid(valid.Errors.First().Description);
             }
 
-            var user = await resets.Redeem(request.Email?.Trim() ?? "", request.Code ?? "", password);
-            if (user is null)
+            var redeemed = await resets.Redeem(request.Email?.Trim() ?? "", request.Code ?? "", password);
+            if (redeemed is null)
                 return Common.Invalid("That did not work. Check the email and code, or ask for a new code.");
 
-            await signIn.SignInAsync(user, isPersistent: true);
-            return Results.NoContent();
+            await signIn.SignInAsync(redeemed.User, isPersistent: true);
+            // Tells the app to ask for a new backup code.
+            return redeemed.UsedBackupCode ? Results.Ok(new { usedBackupCode = true }) : Results.NoContent();
         }).RequireRateLimiting(Common.AuthRateLimit);
 
         auth.MapPost("/logout", async (SignInManager<AppUser> signIn) =>

@@ -39,6 +39,19 @@ public class PasswordResetCode
     public int Attempts { get; set; }
 }
 
+/// <summary>
+/// Saved in advance by a household's owner, to get back in when signed out everywhere.
+/// Kept after use, so the app can ask for a new one.
+/// </summary>
+public class BackupCode
+{
+    public Guid UserId { get; set; }
+    public AppUser User { get; set; } = null!;
+    public required string CodeHash { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+}
+
 public class ShoppingItem
 {
     public Guid Id { get; set; }

@@ -131,7 +131,15 @@ export default function App() {
         </button>
       </main>
     )
-  if (state.kind === 'signedOut') return <AuthScreen onSignedIn={refresh} />
+  if (state.kind === 'signedOut') return (
+      <AuthScreen
+        onSignedIn={(usedBackupCode) => {
+          // The Family screen asks for a new backup code.
+          if (usedBackupCode) setTab('family')
+          refresh()
+        }}
+      />
+    )
   if (!state.me.household) return <JoinScreen onJoined={refresh} onSignOut={signOut} />
 
   return (

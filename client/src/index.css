@@ -103,6 +103,7 @@ ul.card { list-style: none; }
 .steps { padding: 1rem 1rem 1rem 2.25rem; line-height: 2.2; }
 .code { font-size: 1.75rem; font-weight: 700; letter-spacing: 0.2em; text-align: center; text-transform: uppercase; }
 p.code { padding: 1rem; }
+.code.long { font-size: 1rem; letter-spacing: 0.04em; }
 .row { display: flex; align-items: center; gap: 0.75rem; min-height: 3.25rem; padding: 0 0.75rem; border-bottom: 1px solid var(--line); }
 .row:last-child { border-bottom: 0; }
 .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }

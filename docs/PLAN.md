@@ -135,4 +135,4 @@ Each step ends with something that runs, and one or more commits.
 
 ## 10. Not planned yet
 
-Offline editing, more than one household per person, chores, calendar and AI photo reading. The household's owner can reset a member's password with a one-time code, but an owner who is signed out everywhere needs a manual fix by you.
+Offline editing, more than one household per person, chores, calendar and AI photo reading. The household's owner can reset a member's password with a one-time code, and the owner can save a backup code for themselves. An owner who forgets their password without one needs a manual fix by you.

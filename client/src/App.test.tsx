@@ -403,23 +403,26 @@ test('sets a new password with a code from the owner', async () => {
   })
 })
 
-const openFamily = async (isOwner: boolean) => {
+const openFamily = async (isOwner: boolean, backupCode: object | null = null) => {
   const fetch = vi.fn(async (path: string) => {
     if (path === '/api/me') return json(signedIn)
     if (path === '/api/household/members/sam/reset-code')
       return json({ code: 'WXYZ6789', expiresAt: new Date(2030, 0, 1, 14, 30).toISOString() })
+    if (path === '/api/household/backup-code') return json({ code: 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF' })
     if (path === '/api/household')
-      return json({ name: 'Our home', inviteCode: 'ABC', isOwner, members: [{ userId: 'sam', name: 'Sam', isOwner: false }] })
+      return json({ name: 'Our home', inviteCode: 'ABC', isOwner, backupCode, members: [{ userId: 'me', name: 'Mom', isOwner: true }, { userId: 'sam', name: 'Sam', isOwner: false }] })
     return json([])
   })
   vi.stubGlobal('fetch', fetch)
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Family' }))
   await screen.findByText('Sam')
+  return fetch
 }
 
 test('shows the owner a one-time code, and never saves it on the phone', async () => {
   await openFamily(true)
+  expect(screen.queryByRole('button', { name: 'Reset password for Mom' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Reset password for Sam' }))
 
   expect(await screen.findByText('WXYZ6789')).toBeTruthy()
@@ -430,4 +433,67 @@ test('offers password codes to the owner only', async () => {
   await openFamily(false)
 
   expect(screen.queryByRole('button', { name: 'Reset password for Sam' })).toBeNull()
+  expect(screen.queryByText('Your backup code')).toBeNull()
+})
+
+test('shows a backup code once, after asking for the password', async () => {
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  const fetch = await openFamily(true)
+  expect(screen.getByText(/cannot be reset, even while you are signed in/)).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Make a backup code' }))
+  fireEvent.change(screen.getByLabelText('Your current password'), { target: { value: 'test-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Show my backup code' }))
+
+  expect(await screen.findByText('AAAA-BBBB-CCCC-DDDD-EEEE-FFFF')).toBeTruthy()
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/household/backup-code',
+    expect.objectContaining({ body: JSON.stringify({ password: 'test-password' }) }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
+  expect(writeText).toHaveBeenCalledWith('AAAA-BBBB-CCCC-DDDD-EEEE-FFFF')
+  expect(JSON.stringify({ ...localStorage })).not.toContain('AAAA')
+
+  fireEvent.click(screen.getByRole('button', { name: 'I have saved it' }))
+  expect(screen.queryByText('AAAA-BBBB-CCCC-DDDD-EEEE-FFFF')).toBeNull()
+  Reflect.deleteProperty(navigator, 'clipboard')
+})
+
+test('says when the backup code was made, and asks for a new one once it is used', async () => {
+  const createdAt = new Date(2030, 0, 5, 12).toISOString()
+  await openFamily(true, { createdAt, usedAt: null })
+  expect(screen.getByText(/^Made on .*2030/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Replace backup code' })).toBeTruthy()
+
+  cleanup()
+  await openFamily(true, { createdAt, usedAt: createdAt })
+  expect(await screen.findByText(/You have used your backup code/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Make a backup code' })).toBeTruthy()
+})
+
+test('opens the Family screen after a backup code is used', async () => {
+  let done = false
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      if (path === '/api/auth/reset') {
+        done = true
+        return json({ usedBackupCode: true })
+      }
+      if (!done) return new Response(null, { status: 401 })
+      if (path === '/api/me') return json(signedIn)
+      return json({ name: 'Our home', inviteCode: 'ABC', isOwner: true, members: [], backupCode: { createdAt: '2030-01-05', usedAt: '2030-02-05' } })
+    }),
+  )
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Forgot password?' }))
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'mom@example.test' } })
+  fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF' } })
+  fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'a-new-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save new password' }))
+
+  expect(await screen.findByText(/You have used your backup code/)).toBeTruthy()
 })

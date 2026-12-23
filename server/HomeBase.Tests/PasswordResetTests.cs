@@ -121,14 +121,26 @@ public class PasswordResetTests(AppFixture fixture)
     }
 
     [Fact]
-    public async Task An_owner_who_is_still_signed_in_can_reset_their_own_password()
+    public async Task An_owner_cannot_make_a_code_for_themselves()
     {
         var (owner, _) = await Family();
 
-        var reset = await Reset(fixture.Client(), owner.Email, await CodeFor(owner, owner));
+        Assert.Equal(HttpStatusCode.BadRequest, (await AskForCode(owner, owner)).StatusCode);
 
-        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await owner.Client.GetAsync("/api/me")).StatusCode);
+        Assert.False(await Database(db => db.PasswordResetCodes.AnyAsync(r => r.UserId == owner.Id)));
+    }
+
+    [Fact]
+    public async Task A_code_an_owner_made_for_themselves_earlier_no_longer_works()
+    {
+        var (owner, member) = await Family();
+        var code = await CodeFor(owner, member);
+        // The code is good, but now belongs to the owner, as the first version allowed.
+        await Database(db => db.PasswordResetCodes.Where(r => r.UserId == member.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.UserId, owner.Id)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Reset(fixture.Client(), owner.Email, code)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await SignIn(owner.Email, OldPassword));
     }
 
     [Fact]
@@ -267,5 +279,157 @@ public class PasswordResetTests(AppFixture fixture)
         await Reset(client, "nobody@example.test", "ABCDEFGH");
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await Reset(client, "nobody@example.test", "ABCDEFGH")).StatusCode);
+    }
+
+    private record BackupDto(DateTimeOffset CreatedAt, DateTimeOffset? UsedAt);
+    private record FamilyDto(BackupDto? BackupCode);
+
+    private static Task<HttpResponseMessage> AskForBackup(Person asker, string password = OldPassword) =>
+        asker.Client.PostAsJsonAsync("/api/household/backup-code", new { password });
+
+    private static async Task<string> BackupFor(Person owner, string password = OldPassword)
+    {
+        var response = await AskForBackup(owner, password);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<CodeDto>())!.Code;
+    }
+
+    private static async Task<BackupDto?> BackupStatus(HttpClient client) =>
+        (await client.GetFromJsonAsync<FamilyDto>("/api/household"))!.BackupCode;
+
+    [Fact]
+    public async Task A_backup_code_lets_the_owner_back_in_once_and_signs_out_other_phones()
+    {
+        var (owner, member) = await Family();
+        Assert.Null(await BackupStatus(owner.Client));
+        var code = await BackupFor(owner);
+        Assert.Null((await BackupStatus(owner.Client))!.UsedAt);
+        Assert.Null(await BackupStatus(member.Client));
+        var phone = fixture.Client();
+
+        var reset = await Reset(phone, owner.Email, $" {code.ToLowerInvariant().Replace('-', ' ')} ");
+
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Contains("usedBackupCode", await reset.Content.ReadAsStringAsync());
+        Assert.NotNull((await BackupStatus(phone))!.UsedAt);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await owner.Client.GetAsync("/api/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await SignIn(owner.Email, NewPassword));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Reset(fixture.Client(), owner.Email, code)).StatusCode);
+
+        // A new one can be made, and it works.
+        var next = await BackupFor(owner with { Client = phone }, NewPassword);
+        Assert.Null((await BackupStatus(phone))!.UsedAt);
+        Assert.Equal(HttpStatusCode.OK, (await Reset(fixture.Client(), owner.Email, next)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_backup_code_sent_twice_at_the_same_moment_works_once()
+    {
+        var (owner, _) = await Family();
+        var code = await BackupFor(owner);
+
+        var both = await Task.WhenAll(
+            Reset(fixture.Client(), owner.Email, code, "first-password"),
+            Reset(fixture.Client(), owner.Email, code, "second-password"));
+
+        Assert.Single(both, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(both, r => r.StatusCode == HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Making_a_backup_code_needs_the_owner_and_their_current_password()
+    {
+        var (owner, member) = await Family();
+        var loner = await Register("Loner");
+        var code = await BackupFor(owner);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await AskForBackup(owner, "wrong-password")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await AskForBackup(owner, "")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await AskForBackup(member)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await AskForBackup(loner)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await AskForBackup(new Person(fixture.Client(), Guid.Empty, ""))).StatusCode);
+
+        // None of that replaced the code already made.
+        Assert.Equal(HttpStatusCode.OK, (await Reset(fixture.Client(), owner.Email, code)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Guessing_the_password_to_make_a_backup_code_locks_out()
+    {
+        var (owner, _) = await Family();
+        for (var i = 0; i < 5; i++) await AskForBackup(owner, "wrong-password");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await AskForBackup(owner)).StatusCode);
+        Assert.Null(await BackupStatus(owner.Client));
+    }
+
+    [Fact]
+    public async Task Wrong_guesses_do_not_destroy_a_backup_code()
+    {
+        var (owner, _) = await Family();
+        var code = await BackupFor(owner);
+
+        for (var i = 0; i < PasswordResets.MaxAttempts * 2; i++)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await Reset(fixture.Client(), owner.Email, WrongVersionOf(code))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Reset(fixture.Client(), owner.Email, "ABCDEFGH")).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await Reset(fixture.Client(), owner.Email, code)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_backup_code_and_a_normal_code_leave_each_other_alone()
+    {
+        var (owner, member) = await Family();
+        var backup = await BackupFor(owner);
+        var normal = await CodeFor(owner, member);
+
+        // A guess as long as a backup code does not use up the normal code's tries.
+        for (var i = 0; i < PasswordResets.MaxAttempts; i++) await Reset(fixture.Client(), member.Email, WrongVersionOf(backup));
+        Assert.Equal(HttpStatusCode.NoContent, (await Reset(fixture.Client(), member.Email, normal)).StatusCode);
+
+        // Making and using a normal code kept the backup, and making or using a backup keeps a normal code.
+        var secondNormal = await CodeFor(owner, member);
+        var phone = fixture.Client();
+        Assert.Equal(HttpStatusCode.OK, (await Reset(phone, owner.Email, backup)).StatusCode);
+        await BackupFor(owner with { Client = phone }, NewPassword);
+        Assert.Equal(HttpStatusCode.NoContent, (await Reset(fixture.Client(), member.Email, secondNormal)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_new_backup_code_replaces_the_old_one_and_failures_all_look_the_same()
+    {
+        var (owner, member) = await Family();
+        var old = await BackupFor(owner);
+        var code = await BackupFor(owner);
+
+        var replies = new[]
+        {
+            await Reset(fixture.Client(), owner.Email, old),
+            await Reset(fixture.Client(), member.Email, code),
+            await Reset(fixture.Client(), "nobody@example.test", code),
+            await Reset(fixture.Client(), owner.Email, "ABCDEFGH"),
+        };
+
+        Assert.All(replies, r => Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode));
+        var details = new List<string>();
+        foreach (var reply in replies)
+            details.Add((await reply.Content.ReadFromJsonAsync<ProblemDto>())!.Detail);
+        Assert.Single(details.Distinct());
+        Assert.Equal(HttpStatusCode.OK, (await Reset(fixture.Client(), owner.Email, code)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_backup_code_is_long_and_not_stored_as_written()
+    {
+        var (owner, _) = await Family();
+        var code = await BackupFor(owner);
+
+        var stored = await Database(db => db.BackupCodes.Where(b => b.UserId == owner.Id).Select(b => b.CodeHash).SingleAsync());
+
+        Assert.Equal(PasswordResets.BackupCodeLength, code.Replace("-", "").Length);
+        Assert.DoesNotContain(code, stored);
+        Assert.DoesNotContain(code.Replace("-", ""), stored);
     }
 }

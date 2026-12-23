@@ -50,4 +50,4 @@ GitHub switches scheduled workflows off after 60 days without any change to a pu
 
 - The free service sleeps after about 15 minutes without use. The first visit after that can take up to a minute.
 - If someone forgets their password, the household's owner opens **Family**, taps **Reset password** next to their name and gives them the code. They tap **Forgot password?** on the sign-in screen. The code works once, for 30 minutes.
-- The owner can do this for themselves only while still signed in on some phone. An owner who is signed out everywhere has no way back in through the app, so the owner should write their password down somewhere safe.
+- The owner should open **Family**, tap **Make a backup code** and save the code outside HomeBase. It is the only way to reset the owner's own password: they enter it under **Forgot password?**. It works once, so make a new one afterwards. Without a backup code, an owner's forgotten password cannot be reset in the app, even while they are still signed in.

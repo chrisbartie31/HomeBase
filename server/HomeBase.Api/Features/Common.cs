@@ -12,7 +12,7 @@ public static class Common
     // No 0/O, 1/I or L, so a code is easy to read out and type.
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
-    public static string NewCode() => RandomNumberGenerator.GetString(CodeAlphabet, 8);
+    public static string NewCode(int length = 8) => RandomNumberGenerator.GetString(CodeAlphabet, length);
 
     public static Guid Id(this ClaimsPrincipal user) =>
         Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);

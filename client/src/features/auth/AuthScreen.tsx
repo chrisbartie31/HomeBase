@@ -6,9 +6,10 @@ type Mode = 'signIn' | 'create' | 'reset'
 const PATHS = { signIn: '/api/auth/login', create: '/api/auth/register', reset: '/api/auth/reset' }
 const ACTIONS = { signIn: 'Sign in', create: 'Create account', reset: 'Save new password' }
 
-export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
+export function AuthScreen({ onSignedIn }: { onSignedIn: (usedBackupCode: boolean) => void }) {
   const [mode, setMode] = useState<Mode>('signIn')
   const [error, setError] = useState('')
+  const [longCode, setLongCode] = useState(false)
   const [busy, setBusy] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -17,8 +18,8 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true)
     setError('')
     try {
-      await api(PATHS[mode], 'POST', fields)
-      onSignedIn()
+      const result = await api<{ usedBackupCode: boolean } | undefined>(PATHS[mode], 'POST', fields)
+      onSignedIn(result?.usedBackupCode ?? false)
     } catch (e) {
       setError(message(e))
       setBusy(false)
@@ -37,7 +38,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
       {mode === 'reset' && (
         <p>
           Ask the owner of your household to open Family in HomeBase and tap “Reset password” next to your name. Then
-          enter the code they get.
+          enter the code they get. If you are the owner, enter the backup code you saved.
         </p>
       )}
       <form onSubmit={submit}>
@@ -54,7 +55,15 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
         {mode === 'reset' && (
           <label>
             Code
-            <input name="code" className="code" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" required />
+            <input
+              name="code"
+              className={longCode ? 'code long' : 'code'}
+              autoComplete="one-time-code"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              onChange={(e) => setLongCode(e.target.value.length > 10)}
+              required
+            />
           </label>
         )}
         <label>
