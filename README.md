@@ -37,7 +37,7 @@ Features:
 
 - Sign up and sign in
 - Create a household, or join one with an invite code
-- Add, edit, tick off and remove shopping items
+- Add, edit, tick off and remove shopping items, or clear the whole trolley at once
 - Changes appear live on every phone in the household
 - Installable on an iPhone home screen
 

@@ -1,7 +1,14 @@
-import { undoRemoval, useRemovals } from './undo'
+import { dismissFailure, undoRemoval, useRemovals } from './undo'
 
 export function UndoToast() {
-  const { toast } = useRemovals()
+  const { toast, failure } = useRemovals()
+  if (!toast && failure)
+    return (
+      <div className="toast failure" role="alert">
+        <span>{failure}</span>
+        <button onClick={dismissFailure}>OK</button>
+      </div>
+    )
   if (!toast) return null
   return (
     <div className="toast" role="status" key={toast.id}>

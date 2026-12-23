@@ -10,12 +10,14 @@ namespace HomeBase.Api.Features;
 public static class ShoppingEndpoints
 {
     private const int MaxSuggestions = 500;
+    private const int MaxClear = 1000;
 
     /// <param name="ClientId">Made by the phone for each item, so sending it again adds nothing.</param>
     /// <param name="UserId">Who typed it, if it waited on the phone.</param>
     /// <param name="HouseholdId">The household it was typed for.</param>
     public record AddRequest(string? Name, string? Quantity, Guid? ClientId = null, Guid? UserId = null, Guid? HouseholdId = null);
     public record UpdateRequest(string? Name, string? Quantity, bool? Checked);
+    public record ClearRequest(Guid[]? Ids);
 
     public static void MapShopping(this IEndpointRouteBuilder app)
     {
@@ -94,6 +96,23 @@ public static class ShoppingEndpoints
             schedule.CheckBy(item.CreatedAt + NotificationJob.QuietTime);
             await hub.Changed(mine.HouseholdId, HouseholdHub.ShoppingChanged);
             return Results.Created($"/api/shopping/{item.Id}", new { item.Id });
+        });
+
+        // The phone names the items it showed as ticked, so one ticked since is never lost.
+        group.MapPost("/clear-trolley", async (ClearRequest request, ClaimsPrincipal user, AppDbContext db, IHubContext<HouseholdHub> hub) =>
+        {
+            var mine = await db.MembershipOf(user);
+            if (mine is null) return Common.NotFound("You are not in a household.");
+            if (request.Ids is not { Length: > 0 and <= MaxClear } ids)
+                return Common.Invalid($"Choose between 1 and {MaxClear} items.");
+
+            // One statement, so an item someone unticks at the same moment is either kept or gone, never half done.
+            var named = db.ShoppingItems.Where(i => i.HouseholdId == mine.HouseholdId && ids.Contains(i.Id));
+            var removed = await named.Where(i => i.CheckedAt != null).ExecuteDeleteAsync();
+            if (removed > 0) await hub.Changed(mine.HouseholdId, HouseholdHub.ShoppingChanged);
+
+            // Whatever is left was unticked by someone. Items already gone are fine, so sending this again is safe.
+            return Results.Ok(new { Kept = await named.Select(i => i.Id).ToListAsync() });
         });
 
         group.MapPatch("/{id:guid}", async (Guid id, UpdateRequest request, ClaimsPrincipal user, AppDbContext db, IHubContext<HouseholdHub> hub) =>

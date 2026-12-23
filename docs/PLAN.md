@@ -71,6 +71,7 @@ Rules:
 | POST /api/household/code | New code (owner only) | 1 |
 | GET, POST /api/shopping | List and add | 1 |
 | PATCH, DELETE /api/shopping/{id} | Edit, tick, remove | 1 |
+| POST /api/shopping/clear-trolley | Remove the named items that are still ticked | 1 |
 | POST, DELETE /api/push/subscription | Turn notifications on and off | 2 |
 | GET, POST /api/reminders, PATCH, DELETE /{id} | Reminders | 2 |
 | GET /api/push/key | Public key needed to subscribe | 2 |

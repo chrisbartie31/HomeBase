@@ -14,6 +14,7 @@ public record ItemDto(Guid Id, string Name, string? Quantity, string AddedBy, bo
 public record SuggestionDto(string Name, string? Quantity);
 public record ProfileDto(Guid Id, HomeDto Household);
 public record HomeDto(Guid Id);
+public record ClearedDto(List<Guid> Kept);
 
 [Collection("app")]
 public class ShoppingTests(AppFixture fixture)
@@ -224,6 +225,91 @@ public class ShoppingTests(AppFixture fixture)
     [InlineData("Rice", "Ricotta", false)]
     public void Only_close_spellings_count_as_corrections(string before, string after, bool expected) =>
         Assert.Equal(expected, ShoppingEndpoints.IsRespelling(before, after));
+
+    private static Task Tick(HttpClient client, ItemDto item, bool ticked = true) =>
+        Edit(client, item, new { @checked = ticked });
+
+    private static async Task<List<Guid>> Clear(HttpClient client, params ItemDto[] items)
+    {
+        var response = await client.PostAsJsonAsync("/api/shopping/clear-trolley", new { ids = items.Select(i => i.Id) });
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ClearedDto>())!.Kept;
+    }
+
+    [Fact]
+    public async Task Clearing_the_trolley_removes_only_the_named_items_that_are_still_ticked()
+    {
+        var mom = await Owner("Mom");
+        var milk = await Add(mom, "Milk", "2 L");
+        var eggs = await Add(mom, "Eggs");
+        var unticked = await Add(mom, "Bread");
+        var tickedLater = await Add(mom, "Rice");
+        foreach (var item in new[] { milk, eggs, unticked, tickedLater }) await Tick(mom, item);
+        await Tick(mom, unticked, false);
+
+        // Rice was ticked after the button was tapped, so the phone does not name it.
+        Assert.Equal([unticked.Id], await Clear(mom, milk, eggs, unticked));
+
+        Assert.Equal([("Bread", false), ("Rice", true)], (await List(mom))!.Select(i => (i.Name, i.Checked)));
+        Assert.Contains(new SuggestionDto("Milk", "2 L"), (await Suggestions(mom))!);
+        Assert.Equal(4, (await Suggestions(mom))!.Count);
+
+        // Sent again after a lost reply.
+        Assert.Equal([unticked.Id], await Clear(mom, milk, eggs, unticked));
+        Assert.Equal(2, (await List(mom))!.Count);
+    }
+
+    [Fact]
+    public async Task Clearing_cannot_reach_another_households_trolley()
+    {
+        var mom = await Owner("Mom");
+        var neighbour = await Owner("Neighbour");
+        var ours = await Add(mom, "Milk");
+        var theirs = await Add(neighbour, "Milk");
+        await Tick(mom, ours);
+        await Tick(neighbour, theirs);
+
+        // Nothing in the reply hints that the other item exists.
+        Assert.Empty(await Clear(neighbour, ours, theirs));
+
+        Assert.Equal(ours.Id, Assert.Single((await List(mom))!).Id);
+        Assert.Empty((await List(neighbour))!);
+    }
+
+    [Fact]
+    public async Task Clearing_needs_items_and_a_signed_in_user()
+    {
+        var mom = await Owner("Mom");
+        var url = "/api/shopping/clear-trolley";
+
+        var missing = await mom.PostAsJsonAsync(url, new { });
+        var none = await mom.PostAsJsonAsync(url, new { ids = Array.Empty<Guid>() });
+        var tooMany = await mom.PostAsJsonAsync(url, new { ids = Enumerable.Range(0, 1001).Select(_ => Guid.NewGuid()) });
+        var visitor = await fixture.Client().PostAsJsonAsync(url, new { ids = new[] { Guid.NewGuid() } });
+
+        Assert.All([missing, none, tooMany], r => Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode));
+        Assert.Equal(HttpStatusCode.Unauthorized, visitor.StatusCode);
+    }
+
+    [Fact]
+    public async Task Clearing_several_items_is_announced_once()
+    {
+        var (mom, cookie) = await OwnerWithCookie("Mom");
+        var milk = await Add(mom, "Milk");
+        var eggs = await Add(mom, "Eggs");
+        await Tick(mom, milk);
+        await Tick(mom, eggs);
+        var heard = 0;
+        await using var phone = Connect(cookie);
+        phone.On("shoppingChanged", () => { Interlocked.Increment(ref heard); });
+        await phone.StartAsync();
+        await Task.Delay(500);
+
+        await Clear(mom, milk, eggs);
+        await Task.Delay(1000);
+
+        Assert.Equal(1, heard);
+    }
 
     [Fact]
     public async Task Suggestions_need_a_signed_in_user()

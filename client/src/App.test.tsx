@@ -497,3 +497,118 @@ test('opens the Family screen after a backup code is used', async () => {
 
   expect(await screen.findByText(/You have used your backup code/)).toBeTruthy()
 })
+
+const leaveApp = () => {
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+  fireEvent(document, new Event('visibilitychange'))
+  Reflect.deleteProperty(document, 'visibilityState')
+}
+
+/** A list where Milk and Eggs are ticked and Bread is not. */
+function trolley(clear: () => Response | Promise<Response>, tick: () => Response | Promise<Response> = () => new Response(null, { status: 204 })) {
+  const item = (id: string, name: string, checked: boolean) => ({ id, name, quantity: null, addedBy: 'Mom', checked })
+  const server = {
+    items: [item('1', 'Milk', true), item('2', 'Eggs', true), item('3', 'Bread', false)],
+    clears: [] as unknown[],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/me') return json(family)
+      if (path === '/api/household') return json({ name: 'Our home', inviteCode: 'ABC', isOwner: false, members: [] })
+      if (path === '/api/shopping/suggestions') return json([])
+      if (init?.method === 'PATCH') return tick()
+      if (path === '/api/shopping/clear-trolley') {
+        server.clears.push(JSON.parse(init!.body as string))
+        return clear()
+      }
+      return json(server.items)
+    }),
+  )
+  return server
+}
+
+test('clears the ticked items in one request, keeping one that was unticked meanwhile', async () => {
+  const server = trolley(() => {
+    server.items = server.items.slice(1).map((i) => ({ ...i, checked: false }))
+    return json({ kept: ['2'] })
+  })
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear trolley' }))
+
+  expect(screen.getByText('Removed 2 items')).toBeTruthy()
+  expect(screen.queryByText('Milk')).toBeNull()
+  expect(screen.getByText('Bread')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Clear trolley' })).toBeNull()
+  expect(server.clears).toEqual([])
+
+  leaveApp()
+  expect(await screen.findByText('Eggs')).toBeTruthy()
+  expect(server.clears).toEqual([{ ids: ['1', '2'] }])
+  expect(screen.queryByText('Milk')).toBeNull()
+})
+
+test('brings the whole trolley back with one Undo', async () => {
+  const server = trolley(() => json({ kept: [] }))
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear trolley' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+  expect(screen.getByText('Milk')).toBeTruthy()
+  expect(screen.getByText('Eggs')).toBeTruthy()
+  leaveApp()
+  await new Promise((done) => setTimeout(done))
+  expect(server.clears).toEqual([])
+})
+
+test.each([
+  ['there is no signal', offline],
+  ['a Wi-Fi sign-in page answers', () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } })],
+])('brings the trolley back and says so when %s', async (_, reply) => {
+  trolley(reply)
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear trolley' }))
+  // The message must reach someone who has moved to another screen.
+  fireEvent.click(screen.getByRole('button', { name: 'Family' }))
+  leaveApp()
+
+  expect(await screen.findByText(/^Could not clear the trolley/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Shopping' }))
+  expect(await screen.findByText('Milk')).toBeTruthy()
+  expect(screen.getByText('Eggs')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+  expect(screen.queryByText(/^Could not clear the trolley/)).toBeNull()
+})
+
+test('lets a slow tick reach the server before clearing', async () => {
+  let ticked: (reply: Response) => void = () => {}
+  const server = trolley(() => json({ kept: [] }), () => new Promise((done) => (ticked = done)))
+  render(<App />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /^Bread/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Clear trolley' }))
+  leaveApp()
+  await new Promise((done) => setTimeout(done))
+  expect(server.clears).toEqual([])
+
+  ticked(new Response(null, { status: 204 }))
+  await waitFor(() => expect(server.clears).toEqual([{ ids: ['1', '2', '3'] }]))
+})
+
+test('leaves an item still waiting to be sent alone', async () => {
+  localStorage.setItem(
+    'homebase-waiting',
+    JSON.stringify([{ userId: 'me', householdId: 'home', clientId: 'x', name: 'Rice', quantity: null, problem: 'No.' }]),
+  )
+  const server = trolley(() => {
+    server.items = server.items.slice(2)
+    return json({ kept: [] })
+  })
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear trolley' }))
+  leaveApp()
+
+  await waitFor(() => expect(server.clears).toEqual([{ ids: ['1', '2'] }]))
+  expect(screen.getByText('Rice')).toBeTruthy()
+  expect(queued()).toHaveLength(1)
+})

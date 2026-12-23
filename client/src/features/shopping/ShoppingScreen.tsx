@@ -11,6 +11,9 @@ import { matching, useSuggestions } from './suggestions'
 
 export type Item = { id: string; name: string; quantity: string | null; addedBy: string; checked: boolean }
 
+// Long enough for the free server to wake up.
+const CLEAR_TIMEOUT_MS = 60_000
+
 /** A row on screen. `waiting` means only this phone has it so far. */
 type Row = Item & { waiting?: boolean; problem?: string }
 
@@ -22,6 +25,8 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
   // The item being edited, as it was when the form opened and as typed since.
   const [edit, setEdit] = useState<{ was: Item; name: string; quantity: string } | null>(null)
   const newest = useRef(0)
+  // Ticks the server has not answered yet.
+  const ticking = useRef(new Set<Promise<unknown>>())
   const dock = useDockHeight()
   const { hidden } = useRemovals()
   const [known, loadSuggestions] = useSuggestions()
@@ -106,7 +111,39 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
   function toggle(item: Item) {
     // Tick straight away; the reload afterwards corrects it if saving failed.
     setItems((current) => current?.map((i) => (i.id === item.id ? { ...i, checked: !item.checked } : i)))
-    void change(`/api/shopping/${item.id}`, 'PATCH', { checked: !item.checked })
+    const saving = change(`/api/shopping/${item.id}`, 'PATCH', { checked: !item.checked })
+    ticking.current.add(saving)
+    void saving.finally(() => ticking.current.delete(saving))
+  }
+
+  async function removeTicked(ids: string[]) {
+    // The server keeps anything not ticked, so a slow tick must get there first.
+    await Promise.allSettled(ticking.current)
+    try {
+      const reply = await api<{ kept: string[] } | undefined>(
+        '/api/shopping/clear-trolley',
+        'POST',
+        { ids },
+        AbortSignal.timeout(CLEAR_TIMEOUT_MS),
+      )
+      // Anything else is not our server talking, such as a Wi-Fi sign-in page.
+      if (!Array.isArray(reply?.kept)) throw new Error('Not HomeBase')
+      // Someone else may have unticked one meanwhile. That one shows again.
+      const gone = new Set(ids.filter((id) => !reply.kept.includes(id)))
+      setItems((current) => current?.filter((i) => !gone.has(i.id)))
+    } finally {
+      load()
+    }
+  }
+
+  function clearTrolley(ticked: Row[]) {
+    const ids = ticked.map((i) => i.id)
+    removeWithUndo(
+      ids,
+      ids.length === 1 ? '1 item' : `${ids.length} items`,
+      () => removeTicked(ids),
+      'Could not clear the trolley, so the items are back. Try again.',
+    )
   }
 
   const rows: Row[] = [
@@ -195,7 +232,13 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
       )}
       {inTrolley.length > 0 && (
         <>
-          <h2>In the trolley ({inTrolley.length})</h2>
+          <div className="heading">
+            <h2>In the trolley ({inTrolley.length})</h2>
+            {/* Not while an item is being edited, so half-typed changes are not lost. */}
+            <button disabled={edit !== null} onClick={() => clearTrolley(inTrolley)}>
+              Clear trolley
+            </button>
+          </div>
           {list(inTrolley)}
         </>
       )}

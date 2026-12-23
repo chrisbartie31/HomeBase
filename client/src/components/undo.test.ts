@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { commitAllNow, removeWithUndo, UNDO_MS, undoRemoval } from './undo'
+import { commitAllNow, isRemoving, removeWithUndo, UNDO_MS, undoRemoval } from './undo'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
@@ -22,4 +22,12 @@ it('never deletes when undone', () => {
   undoRemoval(0 + 1)
   vi.advanceTimersByTime(UNDO_MS * 2)
   expect(commit).not.toHaveBeenCalled()
+})
+
+it('removes several items as one', () => {
+  const commit = vi.fn().mockResolvedValue(undefined)
+  removeWithUndo(['c', 'd'], '2 items', commit)
+  expect([isRemoving('c'), isRemoving('d'), isRemoving('e')]).toEqual([true, true, false])
+  vi.advanceTimersByTime(UNDO_MS)
+  expect(commit).toHaveBeenCalledOnce()
 })

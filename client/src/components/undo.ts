@@ -4,13 +4,22 @@ import { useSyncExternalStore } from 'react'
 // only goes to the server when the toast runs out, so Undo is always safe.
 // This lives outside React so a pending delete survives switching tabs.
 
-export type Removal = { id: number; itemId: string; label: string; commit: () => Promise<unknown> }
+export type Removal = {
+  id: number
+  itemIds: string[]
+  label: string
+  commit: () => Promise<unknown>
+  /** What to say if commit rejects. The items show again by themselves. */
+  failed?: string
+}
 
 export const UNDO_MS = 5000
 
 let pending: Removal[] = []
 let committing = new Set<string>()
-let snapshot = { toast: undefined as Removal | undefined, hidden: new Set<string>() }
+// Stays until it is read, as the removal may have failed on another tab or in the background.
+let failure = ''
+let snapshot = { toast: undefined as Removal | undefined, failure, hidden: new Set<string>() }
 let nextId = 0
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 const listeners = new Set<() => void>()
@@ -18,7 +27,8 @@ const listeners = new Set<() => void>()
 function emit() {
   snapshot = {
     toast: pending[pending.length - 1],
-    hidden: new Set([...pending.map((p) => p.itemId), ...committing]),
+    failure,
+    hidden: new Set([...pending.flatMap((p) => p.itemIds), ...committing]),
   }
   listeners.forEach((listener) => listener())
 }
@@ -30,30 +40,39 @@ function finish(id: number) {
   timers.delete(id)
   pending = pending.filter((p) => p.id !== id)
   // Stay hidden until the server has answered, so the item doesn't flash back.
-  committing.add(removal.itemId)
+  removal.itemIds.forEach((itemId) => committing.add(itemId))
   emit()
   void removal
     .commit()
-    .catch(() => {})
+    .catch(() => {
+      failure = removal.failed ?? failure
+    })
     .finally(() => {
-      committing.delete(removal.itemId)
+      removal.itemIds.forEach((itemId) => committing.delete(itemId))
       emit()
     })
 }
 
-export function removeWithUndo(itemId: string, label: string, commit: () => Promise<unknown>) {
+/** Several items given together share one toast, one Undo and one commit. */
+export function removeWithUndo(items: string | string[], label: string, commit: () => Promise<unknown>, failed?: string) {
   const id = nextId++
-  pending = [...pending, { id, itemId, label, commit }]
+  failure = ''
+  pending = [...pending, { id, itemIds: [items].flat(), label, commit, failed }]
   timers.set(id, setTimeout(() => finish(id), UNDO_MS))
   emit()
 }
 
-export const isRemoving = (itemId: string) => pending.some((p) => p.itemId === itemId)
+export const isRemoving = (itemId: string) => pending.some((p) => p.itemIds.includes(itemId))
 
 export function undoRemoval(id: number) {
   clearTimeout(timers.get(id))
   timers.delete(id)
   pending = pending.filter((p) => p.id !== id)
+  emit()
+}
+
+export function dismissFailure() {
+  failure = ''
   emit()
 }
 
