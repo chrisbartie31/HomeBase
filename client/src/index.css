@@ -94,6 +94,7 @@ button { cursor: pointer; }
   font-weight: 600;
   margin-bottom: 0.5rem;
 }
+a.button { display: flex; align-items: center; justify-content: center; gap: 0.5rem; text-decoration: none; }
 .button.ghost { background: transparent; color: var(--accent); }
 .button:disabled { opacity: 0.6; }
 .link { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 0.75rem 0; }

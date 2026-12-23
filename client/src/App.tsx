@@ -8,6 +8,7 @@ import { useKeyboardInset } from './components/viewport'
 import { AuthScreen } from './features/auth/AuthScreen'
 import { FamilyScreen } from './features/household/FamilyScreen'
 import { JoinScreen } from './features/household/JoinScreen'
+import { forgetInvite, takeInvite } from './features/household/invite'
 import { InstallScreen } from './features/install/InstallScreen'
 import { needsInstall } from './features/install/needsInstall'
 import { turnOff } from './features/notifications/push'
@@ -47,6 +48,7 @@ export default function App() {
     new URLSearchParams(location.search).get('tab') === 'reminders' ? 'reminders' : 'shopping',
   )
   const [showInstall, setShowInstall] = useState(needsInstall)
+  const [invite, setInvite] = useState(takeInvite)
 
   useKeyboardInset()
 
@@ -92,6 +94,21 @@ export default function App() {
   const me = state.kind === 'signedIn' ? state.me : undefined
   useSendWaiting(me?.id, me?.household?.id)
 
+  // An invite link opened in a tab that already has HomeBase does not reload the page.
+  useEffect(() => {
+    const open = () => setInvite(takeInvite())
+    window.addEventListener('hashchange', open)
+    return () => window.removeEventListener('hashchange', open)
+  }, [])
+
+  // Once the server says they are in a household, an invite has nothing left to do.
+  const settled = state.kind === 'signedIn' && !state.stale && state.me.household !== null
+  useEffect(() => {
+    if (!settled || !invite) return
+    forgetInvite()
+    setInvite('')
+  }, [settled, invite])
+
   const offline = state.kind === 'signedIn' && state.stale === 'offline'
   useEffect(() => {
     if (!offline) return
@@ -120,7 +137,7 @@ export default function App() {
     refresh()
   }
 
-  if (showInstall) return <InstallScreen onSkip={() => setShowInstall(false)} />
+  if (showInstall) return <InstallScreen invite={invite} onSkip={() => setShowInstall(false)} />
   if (state.kind === 'loading') return <Splash />
   if (state.kind === 'failed')
     return (
@@ -133,6 +150,7 @@ export default function App() {
     )
   if (state.kind === 'signedOut') return (
       <AuthScreen
+        invited={invite !== ''}
         onSignedIn={(usedBackupCode) => {
           // The Family screen asks for a new backup code.
           if (usedBackupCode) setTab('family')
@@ -140,7 +158,7 @@ export default function App() {
         }}
       />
     )
-  if (!state.me.household) return <JoinScreen onJoined={refresh} onSignOut={signOut} />
+  if (!state.me.household) return <JoinScreen invite={invite} onJoined={refresh} onSignOut={signOut} />
 
   return (
     <>

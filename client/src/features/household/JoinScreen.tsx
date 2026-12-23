@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { api, message } from '../../api/client'
 
-export function JoinScreen({ onJoined, onSignOut }: { onJoined: () => void; onSignOut: () => void }) {
+type Props = { invite: string; onJoined: () => void; onSignOut: () => void }
+
+export function JoinScreen({ invite, onJoined, onSignOut }: Props) {
   const [error, setError] = useState('')
 
   async function send(event: FormEvent<HTMLFormElement>, path: string) {
@@ -18,12 +20,25 @@ export function JoinScreen({ onJoined, onSignOut }: { onJoined: () => void; onSi
   return (
     <main>
       <h1>Your household</h1>
-      <p className="muted">Join your family, or start a new home.</p>
+      <p className="muted">
+        {invite
+          ? 'Your family code is filled in. Tap “Join household” to join.'
+          : 'Join your family with the code from your invite message, or start a new home.'}
+      </p>
       {error && <p role="alert">{error}</p>}
       <form onSubmit={(e) => send(e, '/api/household/join')}>
         <label>
           Invite code
-          <input name="code" className="code" autoCapitalize="characters" autoCorrect="off" maxLength={8} required />
+          <input
+            key={invite}
+            name="code"
+            className="code"
+            defaultValue={invite}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            maxLength={8}
+            required
+          />
         </label>
         <button className="button">Join household</button>
       </form>

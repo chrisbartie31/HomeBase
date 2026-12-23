@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
 import { readSaved, saver } from '../../api/saved'
+import { WhatsAppIcon } from '../../components/Icons'
 import { BackupCode, type BackupStatus } from './BackupCode'
+import { whatsAppInvite } from './invite'
 import { NotificationBanner } from '../notifications/NotificationBanner'
 
 type Household = {
@@ -94,6 +96,15 @@ export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
           {household.isOwner && <BackupCode status={household.backupCode ?? null} onMade={load} />}
           <h2>Invite code</h2>
           <p className="card code">{household.inviteCode}</p>
+          <a
+            className="button"
+            href={whatsAppInvite(household.name, household.inviteCode)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <WhatsAppIcon />
+            Invite by WhatsApp
+          </a>
           {household.isOwner && (
             <button className="button ghost" onClick={newCode}>
               Make a new code

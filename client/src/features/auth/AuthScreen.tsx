@@ -6,8 +6,11 @@ type Mode = 'signIn' | 'create' | 'reset'
 const PATHS = { signIn: '/api/auth/login', create: '/api/auth/register', reset: '/api/auth/reset' }
 const ACTIONS = { signIn: 'Sign in', create: 'Create account', reset: 'Save new password' }
 
-export function AuthScreen({ onSignedIn }: { onSignedIn: (usedBackupCode: boolean) => void }) {
-  const [mode, setMode] = useState<Mode>('signIn')
+type Props = { invited: boolean; onSignedIn: (usedBackupCode: boolean) => void }
+
+export function AuthScreen({ invited, onSignedIn }: Props) {
+  // Someone opening an invite is most likely new.
+  const [mode, setMode] = useState<Mode>(invited ? 'create' : 'signIn')
   const [error, setError] = useState('')
   const [longCode, setLongCode] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -35,6 +38,11 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (usedBackupCode: boolea
     <main>
       <h1>HomeBase</h1>
       <p className="muted">Your family's lists and reminders.</p>
+      {invited && mode !== 'reset' && (
+        <div className="banner">
+          <p>You have been invited to join a family. Create an account or sign in, and your code will be filled in.</p>
+        </div>
+      )}
       {mode === 'reset' && (
         <p>
           Ask the owner of your household to open Family in HomeBase and tap “Reset password” next to your name. Then
