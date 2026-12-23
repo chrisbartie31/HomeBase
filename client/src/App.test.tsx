@@ -595,6 +595,26 @@ test('lets a slow tick reach the server before clearing', async () => {
   await waitFor(() => expect(server.clears).toEqual([{ ids: ['1', '2', '3'] }]))
 })
 
+test('keeps a slow tick when the list reloads before it is saved', async () => {
+  let ticked: (reply: Response) => void = () => {}
+  const replies = [new Promise<Response>((done) => (ticked = done)), new Response(null, { status: 204 })]
+  const server = trolley(() => json({ kept: [] }), () => replies.shift()!)
+  render(<App />)
+  const box = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+  await screen.findByText('Bread')
+  fireEvent.click(box(/^Bread/))
+  // This one is saved at once and reloads the list, where Bread is not ticked yet.
+  server.items = server.items.map((i) => (i.id === '2' ? { ...i, name: 'Brown eggs', checked: false } : i))
+  fireEvent.click(box(/^Eggs/))
+
+  expect(await screen.findByText('Brown eggs')).toBeTruthy()
+  expect(box(/^Bread/).checked).toBe(true)
+
+  // Once it has failed, the server's answer shows again.
+  ticked(new Response(null, { status: 500 }))
+  await waitFor(() => expect(box(/^Bread/).checked).toBe(false))
+})
+
 test('leaves an item still waiting to be sent alone', async () => {
   localStorage.setItem(
     'homebase-waiting',

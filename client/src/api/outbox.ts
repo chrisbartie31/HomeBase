@@ -100,6 +100,9 @@ export function clearWaiting() {
 export const wasRemoved = (id: string, hidden: Set<string>) =>
   [...sentIds].some(([clientId, sentId]) => sentId === id && hidden.has(clientId))
 
+/** The same before and after an item is sent, so its row stays one row on screen. */
+export const rowKey = (id: string) => [...sentIds].find(([, sentId]) => sentId === id)?.[0] ?? id
+
 /** Sends what is waiting, oldest first. Safe to call at any time. */
 export async function send(owner: Owner) {
   if (sending) return

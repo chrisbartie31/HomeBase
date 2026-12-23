@@ -18,6 +18,13 @@
   --shadow: 0 1px 2px rgb(31 41 51 / 6%), 0 4px 14px rgb(31 41 51 / 5%);
   /* Height of the tab bar, so things can sit just above it. */
   --tabs: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+  /* Movement. Reduce Motion sets the times to 0 below, which also stops what components/motion.ts plays. */
+  --quick: 160ms;
+  --normal: 280ms;
+  --slow: 300ms;
+  --ease: cubic-bezier(0.3, 0.45, 0, 1);
+  /* How far a button shrinks under a finger. */
+  --press: 0.96;
   /* Lets date pickers, checkboxes and the keyboard match the theme. */
   color-scheme: light dark;
   font-family: -apple-system, 'Segoe UI', sans-serif;
@@ -47,6 +54,10 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  :root { --quick: 0ms; --normal: 0ms; --slow: 0ms; --press: 1; }
+}
+
 * { box-sizing: border-box; }
 body { margin: 0; }
 
@@ -67,7 +78,7 @@ h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; colo
 [role='alert'] { color: var(--bad); }
 
 /* Shown over a saved copy. Waits a second so a quick reply shows nothing. */
-.sync { position: fixed; top: max(0.25rem, env(safe-area-inset-top)); right: 1rem; z-index: 1; margin: 0; padding: 0.125rem 0.75rem; border-radius: 1rem; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; font-weight: 600; animation: appear 0.3s 1s both; }
+.sync { position: fixed; top: max(0.25rem, env(safe-area-inset-top)); right: 1rem; z-index: 2; margin: 0; padding: 0.125rem 0.75rem; border-radius: 1rem; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; font-weight: 600; animation: appear 0.3s 1s both; }
 .sync .link { padding: 0.25rem 0; color: inherit; font-size: inherit; }
 @keyframes appear { from { opacity: 0; } }
 
@@ -88,6 +99,11 @@ input {
 input::placeholder { color: var(--muted); }
 
 button { cursor: pointer; }
+/* Shrinks under a finger and springs back. Instead of the grey flash iPhones draw. */
+button, .button, label, .tick input { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button, .button, .tick input { transition: transform var(--quick) var(--ease), opacity var(--quick), background-color var(--quick), color var(--quick), border-color var(--quick); }
+button:active:not(:disabled), .button:active { transform: scale(var(--press)); }
+.suggestions button:active:not(:disabled) { transform: none; }
 .button {
   min-height: 3rem;
   width: 100%;
@@ -104,7 +120,32 @@ a.button { display: flex; align-items: center; justify-content: center; gap: 0.5
 .link { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 0.75rem 0; }
 
 .card { background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 1.125rem; padding: 0; margin: 0 0 0.75rem; }
-ul.card { list-style: none; }
+ul.card, .sheeted ul { list-style: none; }
+
+/* Lists that move, see components/MotionList.tsx. Every card background sits below every row,
+   so a row can cross from one card to the other. */
+.motion-list { position: relative; isolation: isolate; }
+.sheeted { position: relative; margin: 0 0 0.75rem; padding: 1px; }
+.sheeted ul { margin: 0; padding: 0; }
+.sheet { position: absolute; inset: 0; z-index: -1; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 1.125rem; }
+.motion-list .row { position: relative; }
+.motion-list .row[data-crossing] { z-index: 1; border-radius: 1.125rem; background: var(--card); }
+.ghosts { position: absolute; inset: 0; pointer-events: none; }
+.ghosts > * { position: absolute; inset: 0; }
+/* The list's first margin reaches outside it, so a copy of the list must not add it again. */
+.ghosts > div > :first-child { margin-top: 0; }
+.motion-list .ghosts > .row { position: absolute; }
+
+/* A screen on its way out, drawn over the new one but below the tabs. See components/MotionScreen.tsx. */
+.leaving { position: fixed; inset: 0; z-index: 1; overflow: hidden; background: var(--bg); pointer-events: none; }
+.leaving.under { z-index: -1; }
+.leaving.whole { z-index: 3; }
+.leaving > div { position: absolute; }
+.rises { min-height: 100dvh; background: var(--bg); }
+
+/* Holders for one thing that slides in and out. See components/Pop.tsx. */
+.pop, .popped { display: contents; }
+.popped { pointer-events: none; }
 .steps { padding: 1rem 1rem 1rem 2.25rem; line-height: 2.2; }
 .code { font-size: 1.75rem; font-weight: 700; letter-spacing: 0.2em; text-align: center; text-transform: uppercase; }
 p.code { padding: 1rem; }
@@ -116,7 +157,7 @@ p.code { padding: 1rem; }
 
 /* Add bar fixed above the tab bar, within reach of a thumb. Suggestions open upwards from it. */
 .dock { position: fixed; left: 0; right: 0; bottom: var(--tabs); z-index: 1; padding: 0.5rem max(1rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left)); background: var(--bg); border-top: 1px solid var(--line); }
-.dock > * { max-width: 26rem; margin-left: auto; margin-right: auto; }
+.dock .add, .dock .suggestions { max-width: 26rem; margin-left: auto; margin-right: auto; }
 .add { flex-direction: row; gap: 0.5rem; margin-top: 0; margin-bottom: 0; }
 .add .qty { width: 5rem; flex: none; }
 .add .button { display: grid; place-items: center; width: 3rem; flex: none; margin: 0; padding: 0; }
@@ -134,6 +175,12 @@ p.code { padding: 1rem; }
 .tick input { appearance: none; flex: none; width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; border: 2px solid var(--accent); border-radius: 50%; }
 .tick input:checked { background: var(--accent); }
 .tick input:checked::after { content: ''; display: block; width: 0.4rem; height: 0.7rem; margin: 0.2rem auto 0; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* A press, then a small bounce as the row sets off. */
+.tick:active input:enabled { transform: scale(0.85); }
+[data-crossing] .tick input { animation: tick var(--normal) ease-out; }
+[data-crossing] .tick input:checked::after { animation: mark var(--normal) ease-out; }
+@keyframes tick { 0% { transform: scale(0.8); } 50% { transform: scale(1.2); } }
+@keyframes mark { 0% { opacity: 0; transform: rotate(45deg) scale(0.3); } }
 .tick small { display: block; color: var(--muted); }
 /* Only shows if sending takes more than a moment. */
 .waiting { animation: appear 0.3s 1s both; }
@@ -154,9 +201,10 @@ p.code { padding: 1rem; }
   border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
 }
-.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; height: 3.5rem; border: 0; background: none; color: var(--muted); font-size: 0.75rem; padding: 0; }
-.tabs button span { display: grid; place-items: center; width: 3.25rem; height: 1.75rem; border-radius: 1rem; }
-.tabs button[aria-current] span { background: var(--accent-soft); }
+.tabs button { flex: 1; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; height: 3.5rem; border: 0; background: none; color: var(--muted); font-size: 0.75rem; padding: 0; }
+.tabs button span { display: grid; place-items: center; width: 3.25rem; height: 1.75rem; position: relative; }
+.tabs button span::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 1rem; background: var(--accent-soft); opacity: 0; transform: scaleX(0.5); transition: transform var(--normal) var(--ease), opacity var(--quick); }
+.tabs button[aria-current] span::before { opacity: 1; transform: none; }
 .tabs button[aria-current] { color: var(--accent); font-weight: 700; }
 
 .banner { background: var(--accent-soft); border-radius: 0.75rem; padding: 0.25rem 0.75rem; margin: 0.75rem 0; }
@@ -188,9 +236,11 @@ input[type='date'], input[type='time'] { appearance: none; min-width: 0; }
 /* Placeholders while lists load */
 .bone { display: block; background: linear-gradient(90deg, var(--line) 25%, var(--shine) 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 0.4rem; }
 .bone.dot { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; }
+.bone.word { width: 5rem; }
 .bone.line { height: 0.9rem; margin: 0.3rem 0; }
 .bone.line.short { width: 35%; height: 0.7rem; }
-.skeleton { min-height: 3.75rem; }
+/* As tall as a row with two lines of text. */
+.skeleton { min-height: 3.375rem; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
 
@@ -202,6 +252,7 @@ input[type='date'], input[type='time'] { appearance: none; min-width: 0; }
 
 /* Bigger touch area than the small round button you see */
 .circle { position: relative; }
+.circle:active { background: var(--accent); }
 .circle::before { content: ''; position: absolute; inset: -0.75rem; }
 
 /* With the keyboard up, the tabs step aside and the add bar sits on the keyboard. */

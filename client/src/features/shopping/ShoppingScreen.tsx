@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, message } from '../../api/client'
 import { useLive } from '../../api/live'
-import { addWaiting, removeWaiting, useSent, useWaiting, wasRemoved, type Owner, type Sent } from '../../api/outbox'
+import { addWaiting, removeWaiting, rowKey, useSent, useWaiting, wasRemoved, type Owner, type Sent } from '../../api/outbox'
 import { readSaved, saver } from '../../api/saved'
+import { Card, MotionList } from '../../components/MotionList'
+import { Pop } from '../../components/Pop'
 import { SkeletonList } from '../../components/Skeleton'
 import { CloseIcon, PencilIcon, PlusIcon } from '../../components/Icons'
 import { removeWithUndo, useRemovals } from '../../components/undo'
@@ -19,6 +21,8 @@ type Row = Item & { waiting?: boolean; problem?: string }
 
 export function ShoppingScreen({ userId, householdId }: Owner) {
   const [items, setItems] = useState(() => readSaved<Item[]>('shopping'))
+  // False while only the phone's saved copy is showing.
+  const [answered, setAnswered] = useState(false)
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [quantity, setQuantity] = useState('')
@@ -26,7 +30,7 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
   const [edit, setEdit] = useState<{ was: Item; name: string; quantity: string } | null>(null)
   const newest = useRef(0)
   // Ticks the server has not answered yet.
-  const ticking = useRef(new Set<Promise<unknown>>())
+  const ticking = useRef(new Map<Promise<unknown>, Pick<Item, 'id' | 'checked'>>())
   const dock = useDockHeight()
   const { hidden } = useRemovals()
   const [known, loadSuggestions] = useSuggestions()
@@ -40,7 +44,10 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
       (result) => {
         if (request !== newest.current) return
         keep(result)
-        setItems(result)
+        // A reply from before a tick got there would send the row back and forth.
+        const ticks = new Map([...ticking.current.values()].map((t) => [t.id, t.checked]))
+        setItems(result.map((i) => ({ ...i, checked: ticks.get(i.id) ?? i.checked })))
+        setAnswered(true)
         setError('')
       },
       (e) => setError(message(e)),
@@ -112,13 +119,13 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
     // Tick straight away; the reload afterwards corrects it if saving failed.
     setItems((current) => current?.map((i) => (i.id === item.id ? { ...i, checked: !item.checked } : i)))
     const saving = change(`/api/shopping/${item.id}`, 'PATCH', { checked: !item.checked })
-    ticking.current.add(saving)
+    ticking.current.set(saving, { id: item.id, checked: !item.checked })
     void saving.finally(() => ticking.current.delete(saving))
   }
 
   async function removeTicked(ids: string[]) {
     // The server keeps anything not ticked, so a slow tick must get there first.
-    await Promise.allSettled(ticking.current)
+    await Promise.allSettled(ticking.current.keys())
     try {
       const reply = await api<{ kept: string[] } | undefined>(
         '/api/shopping/clear-trolley',
@@ -155,10 +162,14 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
   const inTrolley = visible.filter((i) => i.checked)
   const suggestions = matching(known, name, visible)
 
-  const list = (entries: Row[]) => (
-    <ul className="card">
+  const moves = items || visible.length > 0
+    ? visible.map((i) => `${rowKey(i.id)}${i.checked ? ' ticked' : ''}`).join()
+    : 'loading'
+
+  const list = (name: string, entries: Row[]) => (
+    <Card name={name}>
       {entries.map((item) => edit?.was.id === item.id ? (
-        <li key={item.id} className="row">
+        <li key={rowKey(item.id)} data-motion={rowKey(item.id)} className="row">
           <form className="edit grow" onSubmit={saveEdit} aria-label={`Edit ${item.name}`}>
             <label>
               Name
@@ -177,7 +188,7 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
           </form>
         </li>
       ) : (
-        <li key={item.id} className={item.checked ? 'row done' : 'row'}>
+        <li key={rowKey(item.id)} data-motion={rowKey(item.id)} className={item.checked ? 'row done' : 'row'}>
           <label className="tick grow">
             <input type="checkbox" checked={item.checked} disabled={item.waiting} onChange={() => toggle(item)} />
             <span>
@@ -215,53 +226,61 @@ export function ShoppingScreen({ userId, householdId }: Owner) {
           </button>
         </li>
       ))}
-    </ul>
+    </Card>
   )
 
   return (
     <main>
       <h1>Shopping</h1>
       {error && <p role="alert">{error}</p>}
-      {!items && visible.length === 0 && <SkeletonList />}
-      {items && visible.length === 0 && <p className="muted">Nothing to buy. Add the first item below.</p>}
-      {toBuy.length > 0 && (
-        <>
-          <h2>To buy ({toBuy.length})</h2>
-          {list(toBuy)}
-        </>
-      )}
-      {inTrolley.length > 0 && (
-        <>
-          <div className="heading">
-            <h2>In the trolley ({inTrolley.length})</h2>
-            {/* Not while an item is being edited, so half-typed changes are not lost. */}
-            <button disabled={edit !== null} onClick={() => clearTrolley(inTrolley)}>
-              Clear trolley
-            </button>
-          </div>
-          {list(inTrolley)}
-        </>
-      )}
+      <MotionList of={moves} stage={moves === 'loading' ? 0 : answered ? 2 : 1}>
+        {moves === 'loading' && <SkeletonList heading />}
+        {items && visible.length === 0 && (
+          <p className="muted" data-motion="empty">
+            Nothing to buy. Add the first item below.
+          </p>
+        )}
+        {toBuy.length > 0 && (
+          <>
+            <h2 data-motion="to-buy">To buy ({toBuy.length})</h2>
+            {list('to-buy', toBuy)}
+          </>
+        )}
+        {inTrolley.length > 0 && (
+          <>
+            <div className="heading" data-motion="in-trolley">
+              <h2>In the trolley ({inTrolley.length})</h2>
+              {/* Not while an item is being edited, so half-typed changes are not lost. */}
+              <button disabled={edit !== null} onClick={() => clearTrolley(inTrolley)}>
+                Clear trolley
+              </button>
+            </div>
+            {list('in-trolley', inTrolley)}
+          </>
+        )}
+      </MotionList>
       {/* Out of the way while an item is being edited, so it can't cover those fields. */}
       <div className="dock" ref={dock} hidden={edit !== null}>
-        {suggestions.length > 0 && (
-          <ul className="card suggestions" aria-label="Suggestions">
-            {suggestions.map((s) => (
-              <li key={s.name}>
-                <button
-                  type="button"
-                  // Keeps the keyboard open for the next item.
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => add(s.name, quantity.trim() || s.quantity || '')}
-                >
-                  <span className="grow">{s.name}</span>
-                  <small>{quantity.trim() || s.quantity}</small>
-                  <PlusIcon />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <Pop>
+          {suggestions.length > 0 && (
+            <ul className="card suggestions" aria-label="Suggestions">
+              {suggestions.map((s) => (
+                <li key={s.name}>
+                  <button
+                    type="button"
+                    // Keeps the keyboard open for the next item.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => add(s.name, quantity.trim() || s.quantity || '')}
+                  >
+                    <span className="grow">{s.name}</span>
+                    <small>{quantity.trim() || s.quantity}</small>
+                    <PlusIcon />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Pop>
         <form className="add" onSubmit={submit}>
           <input aria-label="Item" placeholder="Add an item" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
           <input aria-label="Quantity" placeholder="Qty" className="qty" value={quantity} maxLength={50} onChange={(e) => setQuantity(e.target.value)} />

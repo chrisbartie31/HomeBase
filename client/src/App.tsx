@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, message } from './api/client'
 import { clearWaiting, useSendWaiting } from './api/outbox'
 import { clearSaved, readSaved, saver } from './api/saved'
+import { MotionScreen } from './components/MotionScreen'
 import { TabBar, type Tab } from './components/TabBar'
 import { UndoToast } from './components/UndoToast'
 import { useKeyboardInset } from './components/viewport'
@@ -137,32 +138,45 @@ export default function App() {
     refresh()
   }
 
-  if (showInstall) return <InstallScreen invite={invite} onSkip={() => setShowInstall(false)} />
-  if (state.kind === 'loading') return <Splash />
-  if (state.kind === 'failed')
-    return (
-      <main>
-        <p role="alert">{state.error}</p>
-        <button className="button" onClick={refresh}>
-          Try again
-        </button>
-      </main>
-    )
-  if (state.kind === 'signedOut') return (
-      <AuthScreen
-        invited={invite !== ''}
-        onSignedIn={(usedBackupCode) => {
-          // The Family screen asks for a new backup code.
-          if (usedBackupCode) setTab('family')
-          refresh()
-        }}
-      />
-    )
-  if (!state.me.household) return <JoinScreen invite={invite} onJoined={refresh} onSignOut={signOut} />
+  // Everything before the lists: these screens have no tab bar.
+  function first(): { name: string; view: ReactNode } | undefined {
+    if (showInstall) return { name: 'install', view: <InstallScreen invite={invite} onSkip={() => setShowInstall(false)} /> }
+    if (state.kind === 'loading') return { name: 'splash', view: <Splash /> }
+    if (state.kind === 'failed')
+      return {
+        name: 'failed',
+        view: (
+          <main>
+            <p role="alert">{state.error}</p>
+            <button className="button" onClick={refresh}>
+              Try again
+            </button>
+          </main>
+        ),
+      }
+    if (state.kind === 'signedOut')
+      return {
+        name: 'signedOut',
+        view: (
+          <AuthScreen
+            invited={invite !== ''}
+            onSignedIn={(usedBackupCode) => {
+              // The Family screen asks for a new backup code.
+              if (usedBackupCode) setTab('family')
+              refresh()
+            }}
+          />
+        ),
+      }
+    if (!state.me.household) return { name: 'join', view: <JoinScreen invite={invite} onJoined={refresh} onSignOut={signOut} /> }
+  }
+
+  const whole = first()
+  const home = !whole && state.kind === 'signedIn' && state.me.household
 
   return (
     <>
-      {state.stale && (
+      {home && state.stale && (
         <p className="sync" role="status">
           {state.stale === 'updating' ? (
             'Updating…'
@@ -176,11 +190,18 @@ export default function App() {
           )}
         </p>
       )}
-      {tab === 'shopping' && <ShoppingScreen userId={state.me.id} householdId={state.me.household.id} />}
-      {tab === 'reminders' && <RemindersScreen myId={state.me.id} />}
-      {tab === 'family' && <FamilyScreen onSignOut={signOut} />}
-      <UndoToast />
-      <TabBar current={tab} onChange={setTab} />
+      <MotionScreen screen={whole?.name ?? tab} whole={whole !== undefined}>
+        {whole?.view}
+        {home && tab === 'shopping' && <ShoppingScreen userId={state.me.id} householdId={home.id} />}
+        {home && tab === 'reminders' && <RemindersScreen myId={state.me.id} />}
+        {home && tab === 'family' && <FamilyScreen onSignOut={signOut} />}
+      </MotionScreen>
+      {home && (
+        <>
+          <UndoToast />
+          <TabBar current={tab} onChange={setTab} />
+        </>
+      )}
     </>
   )
 }
