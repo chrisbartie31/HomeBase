@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api, message } from '../../api/client'
+import { dateField, quickTimes, timeField } from './when'
 
 export type Member = { userId: string; name: string }
 
 const repeats = ['Never', 'Daily', 'Weekly', 'Monthly']
-const two = (n: number) => String(n).padStart(2, '0')
 
 export type Reminder = { id: string; title: string; dueAt: string; repeat: string; assigneeIds: string[] }
 
@@ -17,8 +17,11 @@ export function ReminderForm({ members, myId, reminder, onClose }: Props) {
     reminder ? new Date(reminder.dueAt) : new Date(Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000),
   )
   const [title, setTitle] = useState(reminder?.title ?? '')
-  const [date, setDate] = useState(`${start.getFullYear()}-${two(start.getMonth() + 1)}-${two(start.getDate())}`)
-  const [time, setTime] = useState(`${two(start.getHours())}:${two(start.getMinutes())}`)
+  const [date, setDate] = useState(dateField(start))
+  const [time, setTime] = useState(timeField(start))
+  const [now, setNow] = useState(() => new Date())
+  // The one-tap time last used, until the date or time is changed by hand.
+  const [picked, setPicked] = useState<{ label: string; day: string } | null>(null)
   const [repeat, setRepeat] = useState(reminder?.repeat ?? 'Never')
   const [who, setWho] = useState<'everyone' | 'me' | 'choose'>(() => {
     const ids = reminder?.assigneeIds ?? []
@@ -28,6 +31,28 @@ export function ReminderForm({ members, myId, reminder, onClose }: Props) {
   const [chosen, setChosen] = useState<string[]>(reminder?.assigneeIds ?? [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Keeps the one-tap times current while the form is open, also after the phone was locked.
+  useEffect(() => {
+    const refresh = () => setNow(new Date())
+    const timer = setInterval(refresh, 15_000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+
+  function pick(label: string) {
+    const tapped = new Date()
+    setNow(tapped)
+    // Worked out again here; a time that passed since the last refresh just disappears.
+    const quick = quickTimes(tapped).find((q) => q.label === label)
+    if (!quick) return
+    setDate(dateField(quick.at))
+    setTime(timeField(quick.at))
+    setPicked({ label, day: dateField(tapped) })
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -79,13 +104,44 @@ export function ReminderForm({ members, myId, reminder, onClose }: Props) {
             </label>
           ))}
 
+        <h2 id="when">When</h2>
+        <div className="quick" role="group" aria-labelledby="when">
+          {quickTimes(now).map((quick) => (
+            <button
+              type="button"
+              key={quick.label}
+              // "Tomorrow" means another day once midnight has passed.
+              aria-pressed={picked?.label === quick.label && picked.day === dateField(now)}
+              onClick={() => pick(quick.label)}
+            >
+              {quick.label}
+              {quick.time && <small> {quick.time}</small>}
+            </button>
+          ))}
+        </div>
         <label>
           Date
-          <input type="date" value={date} required onChange={(e) => setDate(e.target.value)} />
+          <input
+            type="date"
+            value={date}
+            required
+            onChange={(e) => {
+              setDate(e.target.value)
+              setPicked(null)
+            }}
+          />
         </label>
         <label>
           Time
-          <input type="time" value={time} required onChange={(e) => setTime(e.target.value)} />
+          <input
+            type="time"
+            value={time}
+            required
+            onChange={(e) => {
+              setTime(e.target.value)
+              setPicked(null)
+            }}
+          />
         </label>
 
         <h2>Repeat</h2>
