@@ -140,6 +140,7 @@ app.MapHealthChecks("/api/health/database");
 app.MapAuth();
 app.MapHousehold();
 app.MapShopping();
+app.MapThailand();
 app.MapReminders();
 app.MapPush();
 app.MapHub<HouseholdHub>("/hubs/household");

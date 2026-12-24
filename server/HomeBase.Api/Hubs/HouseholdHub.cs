@@ -12,6 +12,7 @@ namespace HomeBase.Api.Hubs;
 public class HouseholdHub(AppDbContext db) : Hub
 {
     public const string ShoppingChanged = "shoppingChanged";
+    public const string ThailandChanged = "thailandChanged";
     public const string HouseholdChanged = "householdChanged";
     public const string RemindersChanged = "remindersChanged";
 

@@ -632,3 +632,95 @@ test('leaves an item still waiting to be sent alone', async () => {
   expect(screen.getByText('Rice')).toBeTruthy()
   expect(queued()).toHaveLength(1)
 })
+
+const balm = { id: 't1', name: 'Balm', quantity: '3', note: 'Red tin', addedBy: 'Sam', checked: false }
+
+/** A server with both lists, that can be switched off. */
+function bothLists() {
+  const server = { up: true, thailand: [balm], sent: [] as { path: string; method: string; body: unknown }[] }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (!server.up) return offline()
+      if (path === '/api/me') return json(family)
+      if (init?.method && init.method !== 'GET') {
+        server.sent.push({ path, method: init.method, body: init.body && JSON.parse(init.body as string) })
+        if (path === '/api/thailand/clear-bought') return json({ kept: [] })
+        return init.method === 'POST' ? json({ id: 'new' }, 201) : new Response(null, { status: 204 })
+      }
+      if (path === '/api/shopping/suggestions') return json([{ name: 'Balsamic vinegar', quantity: null }])
+      return json(path === '/api/thailand' ? server.thailand : milk)
+    }),
+  )
+  return server
+}
+
+const openThailand = async () => fireEvent.click(await screen.findByRole('button', { name: 'Thailand' }))
+
+test('shows the Thailand list apart from shopping, with the note and who asked', async () => {
+  bothLists()
+  render(<App />)
+  expect(await screen.findByText('Milk')).toBeTruthy()
+  expect(screen.queryByLabelText('Note')).toBeNull()
+
+  await openThailand()
+
+  expect(await screen.findByText('Balm')).toBeTruthy()
+  expect(screen.getByText('Red tin')).toBeTruthy()
+  expect(screen.getByText('3, asked for by Sam')).toBeTruthy()
+  expect(screen.queryByText('Milk')).toBeNull()
+  // Shopping's suggestions stay in Shopping.
+  fireEvent.change(screen.getByLabelText('Item'), { target: { value: 'Bals' } })
+  expect(screen.queryByRole('list', { name: 'Suggestions' })).toBeNull()
+})
+
+test('keeps a Thailand item added without signal, and sends it to the Thailand list only', async () => {
+  const server = bothLists()
+  render(<App />)
+  await openThailand()
+  await screen.findByText('Balm')
+  server.up = false
+  fireEvent.change(screen.getByLabelText('Note'), { target: { value: ' Size M ' } })
+  typeAndAdd('Shirt')
+
+  expect(screen.getByText('Size M')).toBeTruthy()
+  expect((screen.getByLabelText('Note') as HTMLInputElement).value).toBe('')
+  // An older version of the app sends everything under this key to Shopping.
+  expect(queued()).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Shopping' }))
+  expect(screen.queryByText('Shirt')).toBeNull()
+
+  server.up = true
+  await waitFor(() => {
+    fireEvent(window, new Event('online'))
+    expect(localStorage.getItem('homebase-waiting-thailand')).toBeNull()
+  })
+  expect(server.sent).toMatchObject([
+    { path: '/api/thailand', method: 'POST', body: { name: 'Shirt', note: 'Size M', userId: 'me', householdId: 'home' } },
+  ])
+  expect(screen.queryByText('Shirt')).toBeNull()
+})
+
+test('edits only the note of a Thailand item', async () => {
+  const server = bothLists()
+  render(<App />)
+  await openThailand()
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Balm' }))
+  // The add bar, which has a Note field too, is hidden but still there.
+  fireEvent.change(within(screen.getByRole('form', { name: 'Edit Balm' })).getByLabelText('Note'), { target: { value: 'Green tin' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(server.sent).toEqual([{ path: '/api/thailand/t1', method: 'PATCH', body: { note: 'Green tin' } }]))
+})
+
+test('clears bought Thailand items without touching the trolley', async () => {
+  const server = bothLists()
+  server.thailand = [{ ...balm, checked: true }]
+  render(<App />)
+  await openThailand()
+  expect(await screen.findByRole('heading', { name: 'Bought (1)' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Clear bought' }))
+  leaveApp()
+
+  await waitFor(() => expect(server.sent).toEqual([{ path: '/api/thailand/clear-bought', method: 'POST', body: { ids: ['t1'] } }]))
+})

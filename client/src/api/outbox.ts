@@ -6,22 +6,27 @@ import { isRemoving } from '../components/undo'
 import { api, ApiError } from './client'
 import { readSaved, saver } from './saved'
 
+/** Each list has its own address on the server and its own saved copies on the phone. */
+export type ListName = 'shopping' | 'thailand'
+
 /** Who added it. It is only ever sent as this person, into this household. */
 export type Owner = { userId: string; householdId: string }
 
-export type Waiting = Owner & {
+type Entry = { name: string; quantity: string | null; note?: string | null }
+
+export type Waiting = Owner & Entry & {
   clientId: string
-  name: string
-  quantity: string | null
   /** Why the server refused it for good. It is not sent again. */
   problem?: string
 }
 
-export type Sent = { id: string; name: string; quantity: string | null; addedBy: string; checked: boolean }
+export type Sent = Entry & { id: string; addedBy: string; checked: boolean }
 
 // Not under the saved-lists prefix: a session that runs out must not throw away
 // what someone typed. Signing out does, through clearWaiting.
-const KEY = 'homebase-waiting'
+// Apart, because an app version from before the Thailand list sends all it finds under the first key to Shopping.
+const KEYS: Record<ListName, string> = { shopping: 'homebase-waiting', thailand: 'homebase-waiting-thailand' }
+const LISTS = Object.keys(KEYS) as ListName[]
 const RETRY_MS = 5000
 const TIMEOUT_MS = 60_000
 /** The server has read the item and will never accept it. */
@@ -30,19 +35,20 @@ const REFUSED = [400, 413, 422]
 const STOP = [0, 401, 403, 429]
 
 /** Used only when the phone will not store anything. */
-let unsaved: string | undefined
+const unsaved = new Map<ListName, string>()
 let sending = false
 let inFlight = ''
 const cancelled = new Set<string>()
 /** clientId to the id the server gave it, for this run of the app. */
 const sentIds = new Map<string, string>()
 const listeners = new Set<() => void>()
-const sentListeners = new Set<(item: Sent | undefined) => void>()
+const sentListeners = new Set<(list: ListName, item: Sent | undefined) => void>()
 
-function raw() {
-  if (unsaved !== undefined) return unsaved
+function raw(list: ListName) {
+  const kept = unsaved.get(list)
+  if (kept !== undefined) return kept
   try {
-    return localStorage.getItem(KEY) ?? '[]'
+    return localStorage.getItem(KEYS[list]) ?? '[]'
   } catch {
     return '[]'
   }
@@ -56,44 +62,50 @@ function parse(value: string): Waiting[] {
   }
 }
 
-const read = () => parse(raw())
+const read = (list: ListName) => parse(raw(list))
 
-function write(queue: Waiting[]) {
+function write(list: ListName, queue: Waiting[]) {
   try {
-    if (queue.length) localStorage.setItem(KEY, JSON.stringify(queue))
-    else localStorage.removeItem(KEY)
-    unsaved = undefined
+    if (queue.length) localStorage.setItem(KEYS[list], JSON.stringify(queue))
+    else localStorage.removeItem(KEYS[list])
+    unsaved.delete(list)
   } catch {
-    unsaved = JSON.stringify(queue)
+    unsaved.set(list, JSON.stringify(queue))
   }
   listeners.forEach((listener) => listener())
 }
 
-const drop = (clientId: string) => write(read().filter((w) => w.clientId !== clientId))
+const drop = (list: ListName, clientId: string) => write(list, read(list).filter((w) => w.clientId !== clientId))
 
 const mine = (owner: Owner) => (w: Waiting) => w.userId === owner.userId && w.householdId === owner.householdId
 
-export function addWaiting(owner: Owner, name: string, quantity: string) {
-  write([
-    ...read(),
-    { ...owner, clientId: crypto.randomUUID(), name: name.trim(), quantity: quantity.trim() || null },
+export function addWaiting(owner: Owner, list: ListName, name: string, quantity: string, note = '') {
+  write(list, [
+    ...read(list),
+    {
+      ...owner,
+      clientId: crypto.randomUUID(),
+      name: name.trim(),
+      quantity: quantity.trim() || null,
+      ...(note.trim() && { note: note.trim() }),
+    },
   ])
   void send(owner)
 }
 
-export async function removeWaiting(clientId: string) {
+export async function removeWaiting(list: ListName, clientId: string) {
   const id = sentIds.get(clientId)
   // It was sent while the Undo button was showing, so take it off the server's list.
-  if (id) return api(`/api/shopping/${id}`, 'DELETE')
+  if (id) return api(`/api/${list}/${id}`, 'DELETE')
   if (inFlight === clientId) cancelled.add(clientId)
-  drop(clientId)
+  drop(list, clientId)
 }
 
 export function clearWaiting() {
-  unsaved = undefined
+  unsaved.clear()
   cancelled.clear()
   sentIds.clear()
-  write([])
+  LISTS.forEach((list) => write(list, []))
 }
 
 /** True for a list item that was waiting a moment ago and is now being removed. */
@@ -111,20 +123,21 @@ export async function send(owner: Owner) {
   try {
     for (;;) {
       // Read again each time: items may have been added or removed meanwhile.
-      const next = read()
-        .filter(mine(owner))
-        .find((w) => !w.problem && !tried.has(w.clientId) && !isRemoving(w.clientId))
+      const next = LISTS.flatMap((list) => read(list).map((item) => ({ list, item }))).find(
+        ({ item: w }) => mine(owner)(w) && !w.problem && !tried.has(w.clientId) && !isRemoving(w.clientId),
+      )
       if (!next) return
-      tried.add(next.clientId)
-      inFlight = next.clientId
+      const { list } = next
+      const { clientId, name, quantity, note, userId, householdId } = next.item
+      tried.add(clientId)
+      inFlight = clientId
 
-      const keep = saver('shopping')
-      const { clientId, name, quantity, userId, householdId } = next
+      const keep = saver(list)
       try {
         const reply = await api<{ id?: string; received?: boolean }>(
-          '/api/shopping',
+          `/api/${list}`,
           'POST',
-          { name, quantity, clientId, userId, householdId },
+          { name, quantity, note, clientId, userId, householdId },
           AbortSignal.timeout(TIMEOUT_MS),
         )
         // Anything else is not our server talking, such as a Wi-Fi sign-in page.
@@ -132,21 +145,21 @@ export async function send(owner: Owner) {
 
         let item: Sent | undefined
         if (reply.id && cancelled.has(clientId)) {
-          await api(`/api/shopping/${reply.id}`, 'DELETE').catch(() => {})
+          await api(`/api/${list}/${reply.id}`, 'DELETE').catch(() => {})
         } else if (reply.id) {
           sentIds.set(clientId, reply.id)
-          item = { id: reply.id, name, quantity, addedBy: 'you', checked: false }
+          item = { id: reply.id, name, quantity, note, addedBy: 'you', checked: false }
           // Keep it in the saved list, in case the signal goes before the list reloads.
-          const saved = readSaved<Sent[]>('shopping') ?? []
+          const saved = readSaved<Sent[]>(list) ?? []
           if (!saved.some((i) => i.id === item!.id)) keep([...saved, item])
         }
-        drop(clientId)
-        sentListeners.forEach((listener) => listener(item))
+        drop(list, clientId)
+        sentListeners.forEach((listener) => listener(list, item))
       } catch (e) {
         const status = e instanceof ApiError ? e.status : 0
         if (REFUSED.includes(status)) {
           const problem = (e as ApiError).message
-          write(read().map((w) => (w.clientId === clientId ? { ...w, problem } : w)))
+          write(list, read(list).map((w) => (w.clientId === clientId ? { ...w, problem } : w)))
         } else if (STOP.includes(status)) {
           return
         }
@@ -182,18 +195,21 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener)
 }
 
-export function useWaiting(owner: Owner) {
-  const value = useSyncExternalStore(subscribe, raw)
+export function useWaiting(owner: Owner, list: ListName) {
+  const value = useSyncExternalStore(subscribe, () => raw(list))
   const { userId, householdId } = owner
   return useMemo(() => parse(value).filter(mine({ userId, householdId })), [value, userId, householdId])
 }
 
-/** Calls onSent after the server takes an item. */
-export function useSent(onSent: (item: Sent | undefined) => void) {
+/** Calls onSent after the server takes an item for this list. */
+export function useSent(list: ListName, onSent: (item: Sent | undefined) => void) {
   useEffect(() => {
-    sentListeners.add(onSent)
-    return () => {
-      sentListeners.delete(onSent)
+    const heard = (to: ListName, item: Sent | undefined) => {
+      if (to === list) onSent(item)
     }
-  }, [onSent])
+    sentListeners.add(heard)
+    return () => {
+      sentListeners.delete(heard)
+    }
+  }, [list, onSent])
 }

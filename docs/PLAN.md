@@ -48,6 +48,7 @@ HomeBase/
 | Household | Id, Name, InviteCode, TimeZone | 1 |
 | Membership | UserId (unique), HouseholdId, Role (Owner or Member) | 1 |
 | ShoppingItem | Id, HouseholdId, Name, Quantity, AddedById, CreatedAt, CheckedAt, CheckedById | 1 |
+| ThailandItem | As ShoppingItem, plus Note. A table of its own, so the two lists cannot mix | 1 |
 | PushSubscription | Id, UserId, Endpoint, P256dh, Auth | 2 |
 | Reminder | Id, HouseholdId, Title, DueAt, Repeat, CreatedById, CompletedAt, NotifiedAt | 2 |
 | ReminderAssignee | ReminderId, UserId (no rows means everyone) | 2 |
@@ -72,6 +73,7 @@ Rules:
 | GET, POST /api/shopping | List and add | 1 |
 | PATCH, DELETE /api/shopping/{id} | Edit, tick, remove | 1 |
 | POST /api/shopping/clear-trolley | Remove the named items that are still ticked | 1 |
+| /api/thailand, the same calls as /api/shopping | What to bring back from Thailand, with a note. Clearing is POST /clear-bought. No suggestions or notifications | 1 |
 | POST, DELETE /api/push/subscription | Turn notifications on and off | 2 |
 | GET, POST /api/reminders, PATCH, DELETE /{id} | Reminders | 2 |
 | GET /api/push/key | Public key needed to subscribe | 2 |
@@ -122,7 +124,8 @@ Each step ends with something that runs, and one or more commits.
 - [x] 1.7 Shopping list screen (screen 4)
 - [x] 1.8 Live updates with SignalR
 - [x] 1.9 Install instructions, app icon (screen 1); still to check on a real iPhone
-- [ ] 1.10 Family uses it for a week; note what annoys them
+- [x] 1.10 Thailand tab: a second list, sharing the shopping list's code (`ListScreen.tsx`, `ListEndpoints.cs`); still to check on a real iPhone
+- [ ] 1.11 Family uses it for a week; note what annoys them
 
 ### Stage 2: reminders and notifications
 - [x] 2.1 Service worker and push subscription

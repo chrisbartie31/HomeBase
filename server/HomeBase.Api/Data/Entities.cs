@@ -52,7 +52,8 @@ public class BackupCode
     public DateTimeOffset? UsedAt { get; set; }
 }
 
-public class ShoppingItem
+/// <summary>What every shared list's items have. Each list has its own class and table.</summary>
+public abstract class ListItem
 {
     public Guid Id { get; set; }
     public Guid HouseholdId { get; set; }
@@ -63,9 +64,19 @@ public class ShoppingItem
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? CheckedAt { get; set; }
     public Guid? CheckedById { get; set; }
+}
 
+public class ShoppingItem : ListItem
+{
     /// <summary>When the family was told about it. Null until then.</summary>
     public DateTimeOffset? AnnouncedAt { get; set; }
+}
+
+/// <summary>Something for the parents to get when they go to Thailand.</summary>
+public class ThailandItem : ListItem
+{
+    /// <summary>Size, colour, brand or shop.</summary>
+    public string? Note { get; set; }
 }
 
 /// <summary>

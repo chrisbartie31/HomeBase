@@ -1,9 +1,10 @@
-import { ClockIcon, CartIcon, HomeIcon } from './Icons'
+import { ClockIcon, CartIcon, HomeIcon, TempleIcon } from './Icons'
 
-export type Tab = 'shopping' | 'reminders' | 'family'
+export type Tab = 'shopping' | 'thailand' | 'reminders' | 'family'
 
 const tabs: { id: Tab; Icon: typeof CartIcon; label: string }[] = [
   { id: 'shopping', Icon: CartIcon, label: 'Shopping' },
+  { id: 'thailand', Icon: TempleIcon, label: 'Thailand' },
   { id: 'reminders', Icon: ClockIcon, label: 'Reminders' },
   { id: 'family', Icon: HomeIcon, label: 'Family' },
 ]

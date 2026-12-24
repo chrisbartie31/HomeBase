@@ -15,6 +15,7 @@ import { needsInstall } from './features/install/needsInstall'
 import { turnOff } from './features/notifications/push'
 import { RemindersScreen } from './features/reminders/RemindersScreen'
 import { ShoppingScreen } from './features/shopping/ShoppingScreen'
+import { ThailandScreen } from './features/thailand/ThailandScreen'
 
 const WAKE_LIMIT_MS = 90_000
 
@@ -193,6 +194,7 @@ export default function App() {
       <MotionScreen screen={whole?.name ?? tab} whole={whole !== undefined}>
         {whole?.view}
         {home && tab === 'shopping' && <ShoppingScreen userId={state.me.id} householdId={home.id} />}
+        {home && tab === 'thailand' && <ThailandScreen userId={state.me.id} householdId={home.id} />}
         {home && tab === 'reminders' && <RemindersScreen myId={state.me.id} />}
         {home && tab === 'family' && <FamilyScreen onSignOut={signOut} />}
       </MotionScreen>

@@ -37,6 +37,15 @@ export const HomeIcon = () => (
     <path d="M6 9.5V20h12V9.5M10 20v-5h4v5" />
   </Icon>
 )
+/** A Thai temple: a spire over two swept roofs. */
+export const TempleIcon = () => (
+  <Icon>
+    <path d="M12 2.5v3" />
+    <path d="M12 5.5c-.6 2.6-2.2 4.2-5 5h10c-2.8-.8-4.4-2.4-5-5Z" />
+    <path d="M7.5 10.5C6.7 12.8 5.2 14.4 3 15.2h18c-2.2-.8-3.7-2.4-4.5-4.7" />
+    <path d="M5.5 15.2V20.5h13V15.2M10 20.5v-2.3a2 2 0 0 1 4 0v2.3" />
+  </Icon>
+)
 export const PencilIcon = () => (
   <Icon>
     <path d="M4 20l1-4L16 5a2.1 2.1 0 0 1 3 3L8 19l-4 1ZM14.5 6.5l3 3" />

@@ -12,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PasswordResetCode> PasswordResetCodes => Set<PasswordResetCode>();
     public DbSet<BackupCode> BackupCodes => Set<BackupCode>();
     public DbSet<ShoppingItem> ShoppingItems => Set<ShoppingItem>();
+    public DbSet<ThailandItem> ThailandItems => Set<ThailandItem>();
     public DbSet<ShoppingName> ShoppingNames => Set<ShoppingName>();
     public DbSet<ReceivedAdd> ReceivedAdds => Set<ReceivedAdd>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
@@ -57,6 +58,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             item.Property(i => i.Name).HasMaxLength(100);
             item.Property(i => i.Quantity).HasMaxLength(50);
+            item.HasIndex(i => i.HouseholdId);
+            item.HasOne<Household>().WithMany().HasForeignKey(i => i.HouseholdId);
+        });
+
+        builder.Entity<ThailandItem>(item =>
+        {
+            item.Property(i => i.Name).HasMaxLength(100);
+            item.Property(i => i.Quantity).HasMaxLength(50);
+            item.Property(i => i.Note).HasMaxLength(200);
             item.HasIndex(i => i.HouseholdId);
             item.HasOne<Household>().WithMany().HasForeignKey(i => i.HouseholdId);
         });
