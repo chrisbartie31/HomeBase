@@ -393,6 +393,28 @@ namespace HomeBase.Api.Data.Migrations
                     b.ToTable("ThailandItems");
                 });
 
+            modelBuilder.Entity("HomeBase.Api.Data.ThailandPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Jpeg")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId");
+
+                    b.ToTable("ThailandPhotos");
+                });
+
             modelBuilder.Entity("HomeBase.Api.Data.VapidKey", b =>
                 {
                     b.Property<int>("Id")
@@ -617,6 +639,17 @@ namespace HomeBase.Api.Data.Migrations
                     b.Navigation("AddedBy");
                 });
 
+            modelBuilder.Entity("HomeBase.Api.Data.ThailandPhoto", b =>
+                {
+                    b.HasOne("HomeBase.Api.Data.ThailandItem", "Item")
+                        .WithMany("Photos")
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
                 {
                     b.HasOne("HomeBase.Api.Data.AppUser", null)
@@ -647,6 +680,11 @@ namespace HomeBase.Api.Data.Migrations
             modelBuilder.Entity("HomeBase.Api.Data.Reminder", b =>
                 {
                     b.Navigation("Assignees");
+                });
+
+            modelBuilder.Entity("HomeBase.Api.Data.ThailandItem", b =>
+                {
+                    b.Navigation("Photos");
                 });
 #pragma warning restore 612, 618
         }

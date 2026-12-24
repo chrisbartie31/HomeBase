@@ -1,6 +1,8 @@
 // Keeps a copy of the app on the phone so it opens at once, even while the
 // server is still waking up. Only the app itself is kept, never data.
 const CACHE = 'homebase-shell-v1'
+// Filled by the app itself, see api/photos.ts. Left alone here, so an update keeps them.
+const PHOTOS = 'homebase-photos'
 
 // A sign-in or holding page must never be saved as part of the app, or it could not open offline.
 const isFile = (response) => response.ok && !(response.headers.get('content-type') ?? '').includes('html')
@@ -33,7 +35,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== PHOTOS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })

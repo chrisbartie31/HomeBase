@@ -13,6 +13,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<BackupCode> BackupCodes => Set<BackupCode>();
     public DbSet<ShoppingItem> ShoppingItems => Set<ShoppingItem>();
     public DbSet<ThailandItem> ThailandItems => Set<ThailandItem>();
+    public DbSet<ThailandPhoto> ThailandPhotos => Set<ThailandPhoto>();
     public DbSet<ShoppingName> ShoppingNames => Set<ShoppingName>();
     public DbSet<ReceivedAdd> ReceivedAdds => Set<ReceivedAdd>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
@@ -69,6 +70,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             item.Property(i => i.Note).HasMaxLength(200);
             item.HasIndex(i => i.HouseholdId);
             item.HasOne<Household>().WithMany().HasForeignKey(i => i.HouseholdId);
+        });
+
+        // Removing an item removes its photos.
+        builder.Entity<ThailandPhoto>(photo =>
+        {
+            photo.Property(p => p.Id).ValueGeneratedNever();
+            photo.HasOne(p => p.Item).WithMany(i => i.Photos).HasForeignKey(p => p.ItemId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ShoppingName>(name =>

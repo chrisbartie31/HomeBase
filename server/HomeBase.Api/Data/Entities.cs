@@ -77,6 +77,20 @@ public class ThailandItem : ListItem
 {
     /// <summary>Size, colour, brand or shop.</summary>
     public string? Note { get; set; }
+    public List<ThailandPhoto> Photos { get; set; } = [];
+}
+
+/// <summary>A picture of what is wanted. Its own table, so loading the list never loads the pictures.</summary>
+public class ThailandPhoto
+{
+    /// <summary>Made by the phone, so sending it again adds nothing.</summary>
+    public Guid Id { get; set; }
+    public Guid ItemId { get; set; }
+    public ThailandItem Item { get; set; } = null!;
+
+    /// <summary>A JPEG the phone has already made small.</summary>
+    public required byte[] Jpeg { get; set; }
+    public DateTimeOffset AddedAt { get; set; }
 }
 
 /// <summary>

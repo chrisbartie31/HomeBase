@@ -38,7 +38,7 @@ Features:
 - Sign up and sign in
 - Create a household, or join one with an invite code
 - Add, edit, tick off and remove shopping items, or clear the whole trolley at once
-- Keep a separate list of things to bring back from Thailand, with notes and who asked
+- Keep a separate list of things to bring back from Thailand, with notes, photos and who asked
 - Changes appear live on every phone in the household
 - Without a connection, see the lists, tick items and add new ones; the phone sends them when it is back online
 - Installable on an iPhone home screen

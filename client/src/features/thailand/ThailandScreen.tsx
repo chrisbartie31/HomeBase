@@ -1,5 +1,6 @@
 import type { Owner } from '../../api/outbox'
 import { ListScreen, type ListKind } from '../shopping/ListScreen'
+import { Photos } from './Photos'
 
 const thailand: ListKind = {
   list: 'thailand',
@@ -12,6 +13,7 @@ const thailand: ListKind = {
   clearFailed: 'Could not clear the bought items, so they are back. Check your connection and try again.',
   by: 'asked for by',
   noteHint: 'Size, colour, brand or shop',
+  extra: (item) => <Photos item={item} />,
 }
 
 /** What the family would like the parents to bring back. */

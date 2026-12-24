@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, message } from './api/client'
 import { useKeepLists } from './api/lists'
 import { clearWaiting, countUnsent, useSendWaiting } from './api/outbox'
+import { clearPhotos } from './api/photos'
 import { clearSaved, readSaved, saver } from './api/saved'
 import { MotionScreen } from './components/MotionScreen'
 import { SyncStatus } from './components/SyncStatus'
@@ -40,6 +41,11 @@ type State =
   | { kind: 'signedIn'; me: Me; stale?: 'updating' | 'offline' }
   | { kind: 'failed'; error: string }
 
+function forgetLists() {
+  clearSaved()
+  clearPhotos()
+}
+
 // Whoever was signed in last time sees their lists at once, without waiting for the server.
 function firstState(): State {
   const me = readSaved<Me>('me')
@@ -75,7 +81,7 @@ export default function App() {
         (e) => {
           if (attempt !== latest.current) return
           if (e instanceof ApiError && e.status === 401) {
-            clearSaved()
+            forgetLists()
             return setState({ kind: 'signedOut' })
           }
           // The free server sleeps when idle. Keep trying for a minute while it wakes.
@@ -144,7 +150,7 @@ export default function App() {
     if (unsent > 0 && !confirm('Some changes have not been sent yet. If you sign out now, they will be lost.')) return
     await turnOff().catch(() => {})
     await api('/api/auth/logout', 'POST').catch(() => {})
-    clearSaved()
+    forgetLists()
     if (me) clearWaiting(me.id)
     setState({ kind: 'loading' })
     setTab('shopping')

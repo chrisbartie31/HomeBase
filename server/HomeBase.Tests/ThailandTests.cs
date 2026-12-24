@@ -7,6 +7,7 @@ namespace HomeBase.Tests;
 
 public record ThailandDto(Guid Id, string Name, string? Quantity, string? Note, string AddedBy, bool Checked);
 public record AddedDto(Guid Id);
+public record PhotosDto(Guid Id, List<Guid> Photos);
 
 [Collection("app")]
 public class ThailandTests(AppFixture fixture)
@@ -220,6 +221,95 @@ public class ThailandTests(AppFixture fixture)
 
         Assert.Equal(HttpStatusCode.NoContent, (await Tick(mine.Id, mine.Household.Id)).StatusCode);
         Assert.True(Assert.Single(await List(mom)).Checked);
+    }
+
+    private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+
+    private static Task<HttpResponseMessage> AddPhoto(HttpClient client, Guid itemId, Guid photoId, byte[]? bytes = null) =>
+        client.PutAsync($"{Url}/{itemId}/photos/{photoId}", new ByteArrayContent(bytes ?? Jpeg));
+
+    private static async Task<List<Guid>> Photos(HttpClient client) =>
+        (await client.GetFromJsonAsync<List<PhotosDto>>(Url))!.SelectMany(i => i.Photos).ToList();
+
+    private static async Task<HttpStatusCode> PhotoStatus(HttpClient client, Guid photoId) =>
+        (await client.GetAsync($"{Url}/photos/{photoId}")).StatusCode;
+
+    [Fact]
+    public async Task Photos_can_be_added_seen_by_the_family_and_removed()
+    {
+        var mom = await Owner("Mom");
+        var sam = await fixture.SignedIn("Sam");
+        var household = await mom.GetFromJsonAsync<HouseholdDto>("/api/household");
+        (await sam.PostAsJsonAsync("/api/household/join", new { code = household!.InviteCode })).EnsureSuccessStatusCode();
+        var balm = await Add(mom, "Balm");
+        var (front, back) = (Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await AddPhoto(sam, balm.Id, front)).StatusCode);
+        // The first reply was lost, so the phone sends it again.
+        Assert.Equal(HttpStatusCode.NoContent, (await AddPhoto(sam, balm.Id, front)).StatusCode);
+        await AddPhoto(sam, balm.Id, back);
+
+        Assert.Equal([front, back], await Photos(mom));
+        var reply = await mom.GetAsync($"{Url}/photos/{front}");
+        Assert.Equal("image/jpeg", reply.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(Jpeg, await reply.Content.ReadAsByteArrayAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await mom.DeleteAsync($"{Url}/photos/{front}")).StatusCode);
+        Assert.Equal([back], await Photos(sam));
+        Assert.Equal(HttpStatusCode.NotFound, await PhotoStatus(sam, front));
+    }
+
+    [Fact]
+    public async Task Photos_go_with_their_item_when_it_is_removed_or_cleared()
+    {
+        var mom = await Owner("Mom");
+        var (balm, tea) = (await Add(mom, "Balm"), await Add(mom, "Tea"));
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        await AddPhoto(mom, balm.Id, first);
+        await AddPhoto(mom, tea.Id, second);
+
+        await mom.DeleteAsync($"{Url}/{balm.Id}");
+        await Change(mom, tea.Id, new { @checked = true });
+        Assert.Empty(await Clear(mom, tea.Id));
+
+        Assert.Empty(await List(mom));
+        Assert.Equal(HttpStatusCode.NotFound, await PhotoStatus(mom, first));
+        Assert.Equal(HttpStatusCode.NotFound, await PhotoStatus(mom, second));
+    }
+
+    [Fact]
+    public async Task Another_household_or_a_visitor_cannot_reach_a_photo()
+    {
+        var mom = await Owner("Mom");
+        var neighbour = await Owner("Neighbour");
+        var visitor = fixture.Client();
+        var balm = await Add(mom, "Balm");
+        var photo = Guid.NewGuid();
+        await AddPhoto(mom, balm.Id, photo);
+
+        Assert.Equal(HttpStatusCode.NotFound, await PhotoStatus(neighbour, photo));
+        Assert.Equal(HttpStatusCode.NotFound, (await neighbour.DeleteAsync($"{Url}/photos/{photo}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await AddPhoto(neighbour, balm.Id, Guid.NewGuid())).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await PhotoStatus(visitor, photo));
+        Assert.Equal(HttpStatusCode.NotFound, await PhotoStatus(await fixture.SignedIn("Nobody"), photo));
+        Assert.Equal([photo], await Photos(mom));
+    }
+
+    [Fact]
+    public async Task Only_a_few_small_photos_are_taken()
+    {
+        var mom = await Owner("Mom");
+        var balm = await Add(mom, "Balm");
+        var tooBig = new byte[1024 * 1024 + 1];
+        Jpeg.CopyTo(tooBig, 0);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await AddPhoto(mom, balm.Id, Guid.NewGuid(), tooBig)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await AddPhoto(mom, balm.Id, Guid.NewGuid(), "<html></html>"u8.ToArray())).StatusCode);
+        Assert.Empty(await Photos(mom));
+
+        for (var i = 0; i < 4; i++) (await AddPhoto(mom, balm.Id, Guid.NewGuid())).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await AddPhoto(mom, balm.Id, Guid.NewGuid())).StatusCode);
+        Assert.Equal(4, (await Photos(mom)).Count);
     }
 
     [Fact]

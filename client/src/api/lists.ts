@@ -2,12 +2,13 @@
 // copy with the phone's unsent ticks on top, so a refresh can never undo a tick.
 import { useEffect, useSyncExternalStore } from 'react'
 import { api, ApiError } from './client'
+import { keepPhotos } from './photos'
 import { readSaved, saver, useSaved, watchSaved } from './saved'
 
 /** Each list has its own address on the server and its own saved copies on the phone. */
 export type ListName = 'shopping' | 'thailand'
 
-export type Item = { id: string; name: string; quantity: string | null; note?: string | null; addedBy: string; checked: boolean }
+export type Item = { id: string; name: string; quantity: string | null; note?: string | null; addedBy: string; checked: boolean; photos?: string[] }
 
 export const LISTS: ListName[] = ['shopping', 'thailand']
 
@@ -25,6 +26,7 @@ export async function loadList(list: ListName) {
   shown[list] = request
   answered.add(list)
   keep(items)
+  if (list === 'thailand') void keepPhotos(items.flatMap((i) => i.photos ?? []))
 }
 
 /**

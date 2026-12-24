@@ -58,9 +58,9 @@ export async function api<T = void>(
       signal,
       headers: {
         'X-HomeBase': '1',
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(body ? { 'Content-Type': body instanceof Blob ? body.type : 'application/json' } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body instanceof Blob ? body : body ? JSON.stringify(body) : undefined,
     })
     const type = response.headers.get('content-type') ?? ''
     // HomeBase only ever answers with data or nothing. A page is a Wi-Fi sign-in or the host talking.

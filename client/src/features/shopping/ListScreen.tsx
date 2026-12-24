@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, isOffline, message, unreachable } from '../../api/client'
 import { changer, loadList, useList, type Item, type ListName } from '../../api/lists'
 import { useLive } from '../../api/live'
@@ -50,6 +50,8 @@ export type ListKind = {
   by: string
   /** Shown in the empty note field. Without it, the list has no notes. */
   noteHint?: string
+  /** Drawn under each item the server has. */
+  extra?: (item: Item) => ReactNode
 }
 
 type Props = Owner & {
@@ -291,6 +293,7 @@ export function ListScreen({ userId, householdId, kind, known = [], onChanged = 
           >
             <CloseIcon />
           </button>
+          {!item.waiting && kind.extra?.(item)}
         </li>
       ))}
     </Card>
