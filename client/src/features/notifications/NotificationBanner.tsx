@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { message } from '../../api/client'
+import { message, unreachable } from '../../api/client'
 import { pushState, turnOn, type PushState } from './push'
 
 export function NotificationBanner() {
@@ -7,7 +7,8 @@ export function NotificationBanner() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    pushState().then(setState, (e) => setError(message(e)))
+    // Without a connection there is nothing to do about it. It checks again next time.
+    pushState().then(setState, (e) => setError(unreachable(e) ? '' : message(e)))
   }, [])
 
   async function enable() {

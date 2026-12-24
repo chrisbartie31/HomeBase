@@ -123,7 +123,8 @@ test('forgets everything saved on sign out', async () => {
   expect(await screen.findByText('Milk')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Family' }))
   expect(await screen.findByText('ABC')).toBeTruthy()
-  expect(localStorage.length).toBe(4)
+  // Who is signed in, the household, suggestions and both lists.
+  await waitFor(() => expect(localStorage.length).toBe(5))
 
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
@@ -366,8 +367,15 @@ test('throws away waiting items on sign out', async () => {
       return json(path === '/api/household' ? { name: 'Our home', inviteCode: 'ABC', isOwner: false, members: [] } : [])
     }),
   )
+  const agree = vi.fn(() => false)
+  vi.stubGlobal('confirm', agree)
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Family' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  expect(agree).toHaveBeenCalledWith(expect.stringContaining('not been sent yet'))
+  expect(queued()).toHaveLength(1)
+
+  agree.mockReturnValue(true)
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
@@ -597,22 +605,22 @@ test('lets a slow tick reach the server before clearing', async () => {
 
 test('keeps a slow tick when the list reloads before it is saved', async () => {
   let ticked: (reply: Response) => void = () => {}
-  const replies = [new Promise<Response>((done) => (ticked = done)), new Response(null, { status: 204 })]
-  const server = trolley(() => json({ kept: [] }), () => replies.shift()!)
+  const server = trolley(() => json({ kept: [] }), () => new Promise((done) => (ticked = done)))
   render(<App />)
   const box = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement
   await screen.findByText('Bread')
   fireEvent.click(box(/^Bread/))
-  // This one is saved at once and reloads the list, where Bread is not ticked yet.
-  server.items = server.items.map((i) => (i.id === '2' ? { ...i, name: 'Brown eggs', checked: false } : i))
-  fireEvent.click(box(/^Eggs/))
+  // The list reloads, and Bread is not ticked there yet.
+  server.items = server.items.map((i) => (i.id === '2' ? { ...i, name: 'Brown eggs' } : i))
+  fireEvent(document, new Event('visibilitychange'))
 
   expect(await screen.findByText('Brown eggs')).toBeTruthy()
   expect(box(/^Bread/).checked).toBe(true)
 
-  // Once it has failed, the server's answer shows again.
+  // A failure keeps it too, to send again later.
   ticked(new Response(null, { status: 500 }))
-  await waitFor(() => expect(box(/^Bread/).checked).toBe(false))
+  await new Promise((done) => setTimeout(done, 50))
+  expect(box(/^Bread/).checked).toBe(true)
 })
 
 test('leaves an item still waiting to be sent alone', async () => {

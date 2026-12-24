@@ -1,83 +1,95 @@
-// Items added on this phone that the server has not confirmed yet. They are kept
-// on the phone so they survive closing the app, and sent when the server answers.
+// Items added and ticked on this phone that the server has not confirmed yet. They are
+// kept on the phone so they survive closing the app, and sent when the server answers.
 // iPhone web apps cannot do this in the background, so it happens while the app is open.
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { isRemoving } from '../components/undo'
-import { api, ApiError } from './client'
-import { readSaved, saver } from './saved'
+import { api, ApiError, isOffline } from './client'
+import { changer, LISTS, loadList, type Item, type ListName } from './lists'
+import { readSaved } from './saved'
 
-/** Each list has its own address on the server and its own saved copies on the phone. */
-export type ListName = 'shopping' | 'thailand'
-
-/** Who added it. It is only ever sent as this person, into this household. */
+/** Who did it. It is only ever sent as this person, into this household. */
 export type Owner = { userId: string; householdId: string }
 
-type Entry = { name: string; quantity: string | null; note?: string | null }
-
-export type Waiting = Owner & Entry & {
+export type Waiting = Owner & {
   clientId: string
+  name: string
+  quantity: string | null
+  note?: string | null
   /** Why the server refused it for good. It is not sent again. */
   problem?: string
 }
 
-export type Sent = Entry & { id: string; addedBy: string; checked: boolean }
+/** How an item should end up, however many times it was tapped. */
+export type Tick = Owner & {
+  list: ListName
+  /** The item's id, or its clientId while the item itself is still waiting. */
+  id: string
+  checked: boolean
+  /** It may have reached the server, even if no reply came back. */
+  tried?: boolean
+}
 
 // Not under the saved-lists prefix: a session that runs out must not throw away
-// what someone typed. Signing out does, through clearWaiting.
+// what someone typed or ticked. Signing out does, through clearWaiting.
 // Apart, because an app version from before the Thailand list sends all it finds under the first key to Shopping.
 const KEYS: Record<ListName, string> = { shopping: 'homebase-waiting', thailand: 'homebase-waiting-thailand' }
-const LISTS = Object.keys(KEYS) as ListName[]
+const TICKS = 'homebase-ticks'
 const RETRY_MS = 5000
-const TIMEOUT_MS = 60_000
 /** The server has read the item and will never accept it. */
 const REFUSED = [400, 413, 422]
 /** Nothing else would get through either. */
 const STOP = [0, 401, 403, 429]
+/** The server does not know this phone as the person who did it. */
+const NOT_THEM = [401, 403]
 
 /** Used only when the phone will not store anything. */
-const unsaved = new Map<ListName, string>()
+const unsaved = new Map<string, string>()
 let sending = false
+let latest = Promise.resolve(false)
 let inFlight = ''
 const cancelled = new Set<string>()
 /** clientId to the id the server gave it, for this run of the app. */
 const sentIds = new Map<string, string>()
 const listeners = new Set<() => void>()
-const sentListeners = new Set<(list: ListName, item: Sent | undefined) => void>()
+const sentListeners = new Set<(list: ListName) => void>()
 
-function raw(list: ListName) {
-  const kept = unsaved.get(list)
+function raw(key: string) {
+  const kept = unsaved.get(key)
   if (kept !== undefined) return kept
   try {
-    return localStorage.getItem(KEYS[list]) ?? '[]'
+    return localStorage.getItem(key) ?? '[]'
   } catch {
     return '[]'
   }
 }
 
-function parse(value: string): Waiting[] {
+function parse<T>(value: string): T[] {
   try {
-    return JSON.parse(value) as Waiting[]
+    return JSON.parse(value) as T[]
   } catch {
     return []
   }
 }
 
-const read = (list: ListName) => parse(raw(list))
+const read = (list: ListName) => parse<Waiting>(raw(KEYS[list]))
+const readTicks = () => parse<Tick>(raw(TICKS))
 
-function write(list: ListName, queue: Waiting[]) {
+function store(key: string, queue: unknown[]) {
   try {
-    if (queue.length) localStorage.setItem(KEYS[list], JSON.stringify(queue))
-    else localStorage.removeItem(KEYS[list])
-    unsaved.delete(list)
+    if (queue.length) localStorage.setItem(key, JSON.stringify(queue))
+    else localStorage.removeItem(key)
+    unsaved.delete(key)
   } catch {
-    unsaved.set(list, JSON.stringify(queue))
+    unsaved.set(key, JSON.stringify(queue))
   }
   listeners.forEach((listener) => listener())
 }
 
+const write = (list: ListName, queue: Waiting[]) => store(KEYS[list], queue)
 const drop = (list: ListName, clientId: string) => write(list, read(list).filter((w) => w.clientId !== clientId))
 
-const mine = (owner: Owner) => (w: Waiting) => w.userId === owner.userId && w.householdId === owner.householdId
+const mine = (owner: Owner) => (w: Owner) => w.userId === owner.userId && w.householdId === owner.householdId
+const same = (a: Tick) => (b: Tick) => mine(a)(b) && a.list === b.list && a.id === b.id
 
 export function addWaiting(owner: Owner, list: ListName, name: string, quantity: string, note = '') {
   write(list, [
@@ -93,20 +105,40 @@ export function addWaiting(owner: Owner, list: ListName, name: string, quantity:
   void send(owner)
 }
 
+/** Ticks or unticks an item, whether or not the server has heard of it yet. */
+export function setTick(owner: Owner, list: ListName, id: string, checked: boolean) {
+  const tick: Tick = { ...owner, list, id, checked }
+  const ticks = readTicks()
+  const before = ticks.find(same(tick))
+  const others = ticks.filter((t) => !same(tick)(t))
+  const onServer = readSaved<Item[]>(list)?.find((i) => i.id === id)?.checked ?? false
+  // A tick taken back before it could go anywhere changes nothing, so it can't undo someone else's.
+  const undone = !before?.tried && onServer === checked
+  store(TICKS, undone ? others : [...others, { ...tick, ...(before?.tried && { tried: true }) }])
+  void send(owner)
+}
+
+const dropTick = (tick: Tick) => store(TICKS, readTicks().filter((t) => !same(tick)(t)))
+
 export async function removeWaiting(list: ListName, clientId: string) {
   const id = sentIds.get(clientId)
   // It was sent while the Undo button was showing, so take it off the server's list.
   if (id) return api(`/api/${list}/${id}`, 'DELETE')
   if (inFlight === clientId) cancelled.add(clientId)
+  store(TICKS, readTicks().filter((t) => t.id !== clientId))
   drop(list, clientId)
 }
 
-export function clearWaiting() {
-  unsaved.clear()
+/** Forgets what this person has not sent. Someone else whose session ran out on this phone keeps theirs. */
+export function clearWaiting(userId: string) {
   cancelled.clear()
   sentIds.clear()
-  LISTS.forEach((list) => write(list, []))
+  LISTS.forEach((list) => write(list, read(list).filter((w) => w.userId !== userId)))
+  store(TICKS, readTicks().filter((t) => t.userId !== userId))
 }
+
+/** What the server calls an item, once it has it. */
+export const serverId = (id: string) => sentIds.get(id) ?? id
 
 /** True for a list item that was waiting a moment ago and is now being removed. */
 export const wasRemoved = (id: string, hidden: Set<string>) =>
@@ -115,97 +147,166 @@ export const wasRemoved = (id: string, hidden: Set<string>) =>
 /** The same before and after an item is sent, so its row stays one row on screen. */
 export const rowKey = (id: string) => [...sentIds].find(([, sentId]) => sentId === id)?.[0] ?? id
 
-/** Sends what is waiting, oldest first. Safe to call at any time. */
-export async function send(owner: Owner) {
-  if (sending) return
-  sending = true
-  const tried = new Set<string>()
+/** Returns the error, if there was one. */
+async function sendAdd(list: ListName, { clientId, name, quantity, note, userId, householdId }: Waiting) {
+  inFlight = clientId
+  const change = changer(list)
   try {
-    for (;;) {
-      // Read again each time: items may have been added or removed meanwhile.
-      const next = LISTS.flatMap((list) => read(list).map((item) => ({ list, item }))).find(
-        ({ item: w }) => mine(owner)(w) && !w.problem && !tried.has(w.clientId) && !isRemoving(w.clientId),
-      )
-      if (!next) return
-      const { list } = next
-      const { clientId, name, quantity, note, userId, householdId } = next.item
-      tried.add(clientId)
-      inFlight = clientId
+    const reply = await api<{ id?: string; received?: boolean }>(
+      `/api/${list}`,
+      'POST',
+      { name, quantity, note, clientId, userId, householdId },
+    )
+    // Anything else is not our server talking.
+    if (!reply?.id && !reply?.received) return
+    const { id } = reply
 
-      const keep = saver(list)
-      try {
-        const reply = await api<{ id?: string; received?: boolean }>(
-          `/api/${list}`,
-          'POST',
-          { name, quantity, note, clientId, userId, householdId },
-          AbortSignal.timeout(TIMEOUT_MS),
-        )
-        // Anything else is not our server talking, such as a Wi-Fi sign-in page.
-        if (!reply?.id && !reply?.received) continue
-
-        let item: Sent | undefined
-        if (reply.id && cancelled.has(clientId)) {
-          await api(`/api/${list}/${reply.id}`, 'DELETE').catch(() => {})
-        } else if (reply.id) {
-          sentIds.set(clientId, reply.id)
-          item = { id: reply.id, name, quantity, note, addedBy: 'you', checked: false }
-          // Keep it in the saved list, in case the signal goes before the list reloads.
-          const saved = readSaved<Sent[]>(list) ?? []
-          if (!saved.some((i) => i.id === item!.id)) keep([...saved, item])
-        }
-        drop(list, clientId)
-        sentListeners.forEach((listener) => listener(list, item))
-      } catch (e) {
-        const status = e instanceof ApiError ? e.status : 0
-        if (REFUSED.includes(status)) {
-          const problem = (e as ApiError).message
-          write(list, read(list).map((w) => (w.clientId === clientId ? { ...w, problem } : w)))
-        } else if (STOP.includes(status)) {
-          return
-        }
-      }
+    if (id && cancelled.has(clientId)) {
+      await api(`/api/${list}/${id}`, 'DELETE').catch(() => {})
+    } else if (id) {
+      sentIds.set(clientId, id)
+      // A tick made while it waited can go now.
+      store(TICKS, readTicks().map((t) => (t.id === clientId ? { ...t, id } : t)))
+      // Keep it in the saved list, in case the signal goes before the list reloads.
+      change((items) => [...items.filter((i) => i.id !== id), { id, name, quantity, note, addedBy: 'you', checked: false }])
     }
+    drop(list, clientId)
+    sentListeners.forEach((listener) => listener(list))
+  } catch (e) {
+    if (e instanceof ApiError && e.explained && REFUSED.includes(e.status))
+      write(list, read(list).map((w) => (w.clientId === clientId ? { ...w, problem: e.message } : w)))
+    return e
   } finally {
     inFlight = ''
-    sending = false
   }
 }
 
+/** Returns the error, if there was one. */
+async function sendTick(tick: Tick) {
+  const { list, id, checked, userId, householdId } = tick
+  // In airplane mode it certainly stays here, so it can still be taken back.
+  if (!isOffline()) store(TICKS, readTicks().map((t) => (same(tick)(t) ? { ...t, tried: true } : t)))
+  const change = changer(list)
+  try {
+    // Only the tick, so what others changed about the item stays.
+    await api(`/api/${list}/${id}`, 'PATCH', { checked, userId, householdId })
+    change((items) => items.map((i) => (i.id === id ? { ...i, checked } : i)))
+    // It may have been tapped again meanwhile. Then the newer one still has to go.
+    if (readTicks().find(same(tick))?.checked === checked) dropTick(tick)
+  } catch (e) {
+    // Someone has removed the item, so there is nothing left to tick.
+    if (e instanceof ApiError && e.status === 404 && e.explained) {
+      change((items) => items.filter((i) => i.id !== id))
+      dropTick(tick)
+    }
+    return e
+  }
+}
+
+async function sendAll(owner: Owner) {
+  sending = true
+  const tried = new Set<string>()
+  const touched = new Set<ListName>()
+  const first = (key: string) => !tried.has(key) && Boolean(tried.add(key))
+  try {
+    for (;;) {
+      // Read again each time: more may have been added, ticked or removed meanwhile.
+      const adds = LISTS.flatMap((list) => read(list).filter(mine(owner)).map((item) => ({ list, item })))
+      const add = adds.find(({ item: w }) => !w.problem && !isRemoving(w.clientId) && first(w.clientId))
+      // An item has to get there before its tick can.
+      const tick = add
+        ? undefined
+        : readTicks().find((t) => mine(owner)(t) && !adds.some(({ item }) => item.clientId === t.id) && first(`${t.id} ${t.checked}`))
+      if (!add && !tick) return false
+
+      const error = await (add ? sendAdd(add.list, add.item) : sendTick(tick!))
+      const status = error === undefined ? 200 : error instanceof ApiError ? error.status : 0
+      if (STOP.includes(status)) return NOT_THEM.includes(status)
+      if (status < 500) touched.add((add ?? tick!).list)
+    }
+  } finally {
+    sending = false
+    touched.forEach((list) => void loadList(list).catch(() => {}))
+  }
+}
+
+/**
+ * Sends what is waiting: added items first, then ticks. Safe to call at any time.
+ * Resolves to true if the server wants to know who this is first.
+ */
+export function send(owner: Owner) {
+  if (!sending) latest = sendAll(owner)
+  return latest
+}
+
 /** Tries again when the app opens, comes back into view or gets signal, and every few seconds. */
-export function useSendWaiting(userId?: string, householdId?: string) {
+export function useSendWaiting(userId: string | undefined, householdId: string | undefined, onNotThem: () => void) {
   useEffect(() => {
     if (!userId || !householdId) return
+    let stopped = false
     const again = () => {
-      if (document.visibilityState === 'visible') void send({ userId, householdId })
+      if (document.visibilityState !== 'visible') return
+      void send({ userId, householdId }).then((notThem) => {
+        if (notThem && !stopped) onNotThem()
+      })
     }
     again()
     const timer = setInterval(again, RETRY_MS)
     window.addEventListener('online', again)
     document.addEventListener('visibilitychange', again)
     return () => {
+      stopped = true
       clearInterval(timer)
       window.removeEventListener('online', again)
       document.removeEventListener('visibilitychange', again)
     }
-  }, [userId, householdId])
+  }, [userId, householdId, onNotThem])
 }
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener)
-  return () => listeners.delete(listener)
+  return () => {
+    listeners.delete(listener)
+  }
 }
 
-export function useWaiting(owner: Owner, list: ListName) {
-  const value = useSyncExternalStore(subscribe, () => raw(list))
-  const { userId, householdId } = owner
-  return useMemo(() => parse(value).filter(mine({ userId, householdId })), [value, userId, householdId])
+/** Items added on this phone that the server does not have yet. */
+export function useWaiting({ userId, householdId }: Owner, list: ListName) {
+  const value = useSyncExternalStore(subscribe, () => raw(KEYS[list]))
+  return useMemo(() => parse<Waiting>(value).filter(mine({ userId, householdId })), [value, userId, householdId])
 }
 
-/** Calls onSent after the server takes an item for this list. */
-export function useSent(list: ListName, onSent: (item: Sent | undefined) => void) {
+/** Unsent ticks for one list: item id to whether it is ticked. */
+export function useTicks({ userId, householdId }: Owner, list: ListName) {
+  const value = useSyncExternalStore(subscribe, () => raw(TICKS))
+  return useMemo(
+    () =>
+      new Map(
+        parse<Tick>(value)
+          .filter((t) => t.list === list && mine({ userId, householdId })(t))
+          .map((t) => [t.id, t.checked]),
+      ),
+    [value, list, userId, householdId],
+  )
+}
+
+export const hasTick = (owner: Owner, list: ListName, ids: string[]) =>
+  readTicks().some((t) => mine(owner)(t) && t.list === list && ids.includes(t.id))
+
+/** How many items have something to send. One both added and ticked here counts once. */
+export function countUnsent(owner: Owner) {
+  const adds = LISTS.flatMap(read).filter(mine(owner))
+  const ticks = readTicks().filter((t) => mine(owner)(t) && !adds.some((w) => w.clientId === t.id))
+  return adds.filter((w) => !w.problem).length + ticks.length
+}
+
+export const useUnsentCount = (owner: Owner) => useSyncExternalStore(subscribe, () => countUnsent(owner))
+
+/** Calls onSent after the server takes an item added to this list. */
+export function useSent(list: ListName, onSent: () => void) {
   useEffect(() => {
-    const heard = (to: ListName, item: Sent | undefined) => {
-      if (to === list) onSent(item)
+    const heard = (to: ListName) => {
+      if (to === list) onSent()
     }
     sentListeners.add(heard)
     return () => {

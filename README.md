@@ -40,6 +40,7 @@ Features:
 - Add, edit, tick off and remove shopping items, or clear the whole trolley at once
 - Keep a separate list of things to bring back from Thailand, with notes and who asked
 - Changes appear live on every phone in the household
+- Without a connection, see the lists, tick items and add new ones; the phone sends them when it is back online
 - Installable on an iPhone home screen
 
 Done when:
@@ -49,7 +50,7 @@ Done when:
 - CI builds and runs the tests on every push
 - The app is deployed and the family is using it
 
-Not in stage 1: notifications, reminders, pantry, offline editing.
+Not in stage 1: notifications, reminders, pantry, editing or removing items offline.
 
 ## Later stages
 

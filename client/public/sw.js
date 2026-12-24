@@ -2,6 +2,9 @@
 // server is still waking up. Only the app itself is kept, never data.
 const CACHE = 'homebase-shell-v1'
 
+// A sign-in or holding page must never be saved as part of the app, or it could not open offline.
+const isFile = (response) => response.ok && !(response.headers.get('content-type') ?? '').includes('html')
+
 async function saveShell() {
   const cache = await caches.open(CACHE)
   const page = await fetch('/', { cache: 'reload' })
@@ -11,7 +14,14 @@ async function saveShell() {
   if (!html.includes('id="root"')) return
   const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1])
   // Only new files are downloaded, and the page is saved after them so it never points at a missing one.
-  await Promise.all(files.map(async (file) => (await cache.match(file)) || cache.add(file)))
+  await Promise.all(
+    files.map(async (file) => {
+      if (await cache.match(file)) return
+      const response = await fetch(file)
+      if (!isFile(response)) throw new Error('Not the app')
+      await cache.put(file, response)
+    }),
+  )
   await cache.put('/', page)
 }
 
@@ -56,7 +66,7 @@ self.addEventListener('fetch', (event) => {
         const saved = await cache.match(request)
         if (saved) return saved
         const response = await fetch(request)
-        if (response.ok) cache.put(request, response.clone())
+        if (isFile(response)) cache.put(request, response.clone())
         return response
       }),
     )

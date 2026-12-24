@@ -71,10 +71,13 @@ export function undoRemoval(id: number) {
   emit()
 }
 
-export function dismissFailure() {
-  failure = ''
+/** Says why something could not be done, on whichever screen is showing. */
+export function showFailure(text: string) {
+  failure = text
   emit()
 }
+
+export const dismissFailure = () => showFailure('')
 
 // Leaving the app must not lose a delete the person already saw happen.
 export function commitAllNow() {

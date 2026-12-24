@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using HomeBase.Api.Data;
 using HomeBase.Api.Hubs;
 using Microsoft.AspNetCore.SignalR;
@@ -39,7 +40,10 @@ public static class ListEndpoints
     /// <param name="UserId">Who typed it, if it waited on the phone.</param>
     /// <param name="HouseholdId">The household it was typed for.</param>
     public record AddRequest(string? Name, string? Quantity, string? Note = null, Guid? ClientId = null, Guid? UserId = null, Guid? HouseholdId = null);
-    public record UpdateRequest(string? Name, string? Quantity, bool? Checked, string? Note = null);
+
+    /// <param name="UserId">Who made the change, if it waited on the phone.</param>
+    /// <param name="HouseholdId">The household it was made in.</param>
+    public record UpdateRequest(string? Name, string? Quantity, bool? Checked, string? Note = null, Guid? UserId = null, Guid? HouseholdId = null);
     public record ClearRequest(Guid[]? Ids);
 
     /// <summary>A list the whole household shares: add, edit, tick, remove, and clear what is ticked.</summary>
@@ -65,12 +69,11 @@ public static class ListEndpoints
         {
             var mine = await db.MembershipOf(user);
             if (mine is null) return Common.NotFound("You are not in a household.");
-            // A phone can hold an item for days. It must not land in someone else's list.
-            if ((request.UserId ?? user.Id()) != user.Id() || (request.HouseholdId ?? mine.HouseholdId) != mine.HouseholdId)
-                return Results.Problem("This item was added from a different account.", statusCode: StatusCodes.Status403Forbidden);
+            if (FromSomeoneElse(user, mine, request.UserId, request.HouseholdId) is { } refused) return refused;
             if (Problem(request.Name, request.Quantity, request.Note, nameRequired: true) is { } problem) return problem;
 
             var item = list.Make(request.Name!.Trim());
+            if (request.ClientId is { } key) item.Id = IdFor(mine.HouseholdId, key);
             item.HouseholdId = mine.HouseholdId;
             item.Quantity = Clean(request.Quantity);
             item.AddedById = user.Id();
@@ -86,7 +89,7 @@ public static class ListEndpoints
                     VALUES ({mine.HouseholdId}, {clientId}, {item.CreatedAt})
                     ON CONFLICT DO NOTHING
                     """) == 0)
-                    return Results.Ok(new { Received = true });
+                    return Results.Ok(new { Received = true, item.Id });
 
                 db.Add(item);
                 await db.SaveChangesAsync();
@@ -117,6 +120,7 @@ public static class ListEndpoints
 
         group.MapPatch("/{id:guid}", async (Guid id, UpdateRequest request, ClaimsPrincipal user, AppDbContext db, IHubContext<HouseholdHub> hub) =>
         {
+            if (FromSomeoneElse(user, await db.MembershipOf(user), request.UserId, request.HouseholdId) is { } refused) return refused;
             var item = await Find<T>(db, user, id);
             if (item is null) return Common.NotFound("That item is no longer on the list.");
             if (Problem(request.Name, request.Quantity, request.Note, nameRequired: false) is { } problem) return problem;
@@ -154,6 +158,19 @@ public static class ListEndpoints
 
         return group;
     }
+
+    /// <summary>
+    /// The same add always gets the same id, so a phone that never heard the first reply
+    /// still learns which item to tick. Mixed with the household, so another one's items cannot clash.
+    /// </summary>
+    private static Guid IdFor(Guid householdId, Guid clientId) =>
+        new(SHA256.HashData([.. householdId.ToByteArray(), .. clientId.ToByteArray()]).AsSpan(0, 16));
+
+    // A phone can hold a change for days. It must not be made as someone else, or in someone else's list.
+    private static IResult? FromSomeoneElse(ClaimsPrincipal user, Membership? mine, Guid? userId, Guid? householdId) =>
+        (userId ?? user.Id()) != user.Id() || (householdId ?? mine?.HouseholdId) != mine?.HouseholdId
+            ? Results.Problem("This was done from a different account.", statusCode: StatusCodes.Status403Forbidden)
+            : null;
 
     // Another household's item looks exactly like one that does not exist.
     private static async Task<T?> Find<T>(AppDbContext db, ClaimsPrincipal user, Guid id) where T : ListItem

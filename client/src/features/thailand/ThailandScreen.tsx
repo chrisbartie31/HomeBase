@@ -9,7 +9,7 @@ const thailand: ListKind = {
   got: 'Bought',
   clear: 'Clear bought',
   clearPath: 'clear-bought',
-  clearFailed: 'Could not clear the bought items, so they are back. Try again.',
+  clearFailed: 'Could not clear the bought items, so they are back. Check your connection and try again.',
   by: 'asked for by',
   noteHint: 'Size, colour, brand or shop',
 }

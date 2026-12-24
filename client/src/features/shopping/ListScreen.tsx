@@ -1,23 +1,39 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, message } from '../../api/client'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { api, ApiError, isOffline, message, unreachable } from '../../api/client'
+import { changer, loadList, useList, type Item, type ListName } from '../../api/lists'
 import { useLive } from '../../api/live'
-import { addWaiting, removeWaiting, rowKey, useSent, useWaiting, wasRemoved, type ListName, type Owner, type Sent } from '../../api/outbox'
-import { readSaved, saver } from '../../api/saved'
+import {
+  addWaiting,
+  hasTick,
+  removeWaiting,
+  rowKey,
+  send,
+  serverId,
+  setTick,
+  useSent,
+  useTicks,
+  useWaiting,
+  wasRemoved,
+  type Owner,
+} from '../../api/outbox'
+import { readSaved } from '../../api/saved'
 import { Card, MotionList } from '../../components/MotionList'
 import { Pop } from '../../components/Pop'
 import { SkeletonList } from '../../components/Skeleton'
 import { CloseIcon, PencilIcon, PlusIcon } from '../../components/Icons'
-import { removeWithUndo, useRemovals } from '../../components/undo'
+import { removeWithUndo, showFailure, useRemovals } from '../../components/undo'
 import { useDockHeight } from '../../components/viewport'
 import { matching, type Suggestion } from './suggestions'
 
-export type Item = { id: string; name: string; quantity: string | null; note?: string | null; addedBy: string; checked: boolean }
+/** A row on screen. `waiting` means only this phone has it so far. `unsent` includes a tick only this phone has. */
+type Row = Item & { waiting?: boolean; unsent?: boolean; problem?: string }
 
-// Long enough for the free server to wake up.
-const CLEAR_TIMEOUT_MS = 60_000
-
-/** A row on screen. `waiting` means only this phone has it so far. */
-type Row = Item & { waiting?: boolean; problem?: string }
+/** Ticking works offline. For the rest, say so at once instead of seeming to work. */
+function stoppedOffline(what: string) {
+  if (!isOffline()) return false
+  showFailure(`${what} needs a connection. You can still tick and add items.`)
+  return true
+}
 
 /** The words and address that set one shared list apart from another. */
 export type ListKind = {
@@ -49,75 +65,43 @@ const nothing = () => {}
 export function ListScreen({ userId, householdId, kind, known = [], onChanged = nothing }: Props) {
   const { list: listName, noteHint } = kind
   const url = `/api/${listName}`
-  const [items, setItems] = useState(() => readSaved<Item[]>(listName))
-  // False while only the phone's saved copy is showing.
-  const [answered, setAnswered] = useState(false)
+  const { items, answered } = useList(listName)
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [quantity, setQuantity] = useState('')
   const [note, setNote] = useState('')
   // The item being edited, as it was when the form opened and as typed since.
   const [edit, setEdit] = useState<{ was: Item; name: string; quantity: string; note: string } | null>(null)
-  const newest = useRef(0)
-  // Ticks the server has not answered yet.
-  const ticking = useRef(new Map<Promise<unknown>, Pick<Item, 'id' | 'checked'>>())
+  // An edit on its way to the server.
+  const [saving, setSaving] = useState<Pick<Item, 'id' | 'name' | 'quantity' | 'note'> | null>(null)
   const dock = useDockHeight()
   const { hidden } = useRemovals()
-  const waiting = useWaiting({ userId, householdId }, listName)
+  const owner = { userId, householdId }
+  const waiting = useWaiting(owner, listName)
+  const ticks = useTicks(owner, listName)
 
   const load = useCallback(() => {
-    // Replies can arrive out of order; only the latest request may update the list.
-    const request = ++newest.current
-    const keep = saver(listName)
-    api<Item[]>(url).then(
-      (result) => {
-        if (request !== newest.current) return
-        keep(result)
-        // A reply from before a tick got there would send the row back and forth.
-        const ticks = new Map([...ticking.current.values()].map((t) => [t.id, t.checked]))
-        setItems(result.map((i) => ({ ...i, checked: ticks.get(i.id) ?? i.checked })))
-        setAnswered(true)
-        setError('')
+    loadList(listName).then(
+      () => setError(''),
+      (e) => {
+        // With a saved copy on screen there is nothing to worry anyone about.
+        if (!unreachable(e)) setError(message(e))
+        else if (!readSaved(listName)) setError('This list is not on this phone yet. It will show once you have a connection.')
       },
-      (e) => setError(message(e)),
     )
-  }, [listName, url])
+  }, [listName])
 
   useEffect(load, [load])
   useLive(`${listName}Changed`, () => {
     load()
     onChanged()
   })
-  useSent(
-    listName,
-    useCallback(
-      (item: Sent | undefined) => {
-        // Swap the waiting row for the real one at once, then check with the server.
-        if (item) setItems((current) => [...(current ?? []).filter((i) => i.id !== item.id), item])
-        load()
-        onChanged()
-      },
-      [load, onChanged],
-    ),
-  )
-
-  async function change(path: string, method: string, body?: unknown) {
-    try {
-      await api(path, method, body)
-      setError('')
-      return true
-    } catch (e) {
-      setError(message(e))
-      return false
-    } finally {
-      load()
-    }
-  }
+  useSent(listName, onChanged)
 
   function add(newName: string, newQuantity: string) {
     if (!newName.trim()) return
     // It is kept on the phone until the server has it, so the form can clear straight away.
-    addWaiting({ userId, householdId }, listName, newName, newQuantity, note)
+    addWaiting(owner, listName, newName, newQuantity, note)
     setName('')
     setQuantity('')
     setNote('')
@@ -143,40 +127,65 @@ export function ListScreen({ userId, householdId, kind, known = [], onChanged = 
     }
     setEdit(null)
     if (Object.keys(changes).length === 0) return
-    setItems((current) => current?.map((i) => (i.id === was.id ? { ...i, name, quantity: quantity || null, note: note || null } : i)))
-    if (await change(`${url}/${was.id}`, 'PATCH', changes)) onChanged()
-    else setEdit(edit)
-  }
-
-  function toggle(item: Item) {
-    // Tick straight away; the reload afterwards corrects it if saving failed.
-    setItems((current) => current?.map((i) => (i.id === item.id ? { ...i, checked: !item.checked } : i)))
-    const saving = change(`${url}/${item.id}`, 'PATCH', { checked: !item.checked })
-    ticking.current.set(saving, { id: item.id, checked: !item.checked })
-    void saving.finally(() => ticking.current.delete(saving))
-  }
-
-  async function removeTicked(ids: string[]) {
-    // The server keeps anything not ticked, so a slow tick must get there first.
-    await Promise.allSettled(ticking.current.keys())
+    const after = { name, quantity: quantity || null, note: note || null }
+    const changeSaved = changer(listName)
+    setSaving({ id: was.id, ...after })
+    setError('')
     try {
-      const reply = await api<{ kept: string[] } | undefined>(
-        `${url}/${kind.clearPath}`,
-        'POST',
-        { ids },
-        AbortSignal.timeout(CLEAR_TIMEOUT_MS),
-      )
-      // Anything else is not our server talking, such as a Wi-Fi sign-in page.
-      if (!Array.isArray(reply?.kept)) throw new Error('Not HomeBase')
-      // Someone else may have unticked one meanwhile. That one shows again.
-      const gone = new Set(ids.filter((id) => !reply.kept.includes(id)))
-      setItems((current) => current?.filter((i) => !gone.has(i.id)))
+      await api(`${url}/${was.id}`, 'PATCH', changes)
+      changeSaved((items) => items.map((i) => (i.id === was.id ? { ...i, ...after } : i)))
+      onChanged()
+    } catch (e) {
+      setError(unreachable(e) ? 'Not saved. Editing needs a connection. Try again when you have one.' : message(e))
+      setEdit(edit)
     } finally {
-      load()
+      setSaving(null)
     }
   }
 
+  async function removeSent(id: string) {
+    const changeSaved = changer(listName)
+    try {
+      await api(`${url}/${id}`, 'DELETE')
+    } catch (e) {
+      // Someone else may have removed it first.
+      if (!(e instanceof ApiError && e.status === 404 && e.explained)) throw e
+    }
+    changeSaved((items) => items.filter((i) => i.id !== id))
+  }
+
+  function remove(item: Row) {
+    // An item only this phone has needs no connection.
+    if (!item.waiting && stoppedOffline('Removing')) return
+    removeWithUndo(
+      item.id,
+      item.name,
+      () => (item.waiting ? removeWaiting(listName, item.id) : removeSent(item.id)),
+      `Could not remove ${item.name}, so it is back. Check your connection and try again.`,
+    )
+  }
+
+  async function removeTicked(shown: string[]) {
+    // The server keeps anything not ticked, so ticks must get there first.
+    await send(owner)
+    // An item that was still waiting has its real id only now.
+    const ids = shown.map(serverId)
+    if (hasTick(owner, listName, [...shown, ...ids])) throw new Error('Not sent')
+    const changeSaved = changer(listName)
+    const reply = await api<{ kept: string[] } | undefined>(`${url}/${kind.clearPath}`, 'POST', { ids })
+    if (!Array.isArray(reply?.kept)) throw new Error('Not HomeBase')
+    // Someone else may have unticked one meanwhile. That one shows again.
+    const { kept } = reply
+    changeSaved((items) =>
+      items
+        .filter((i) => !ids.includes(i.id) || kept.includes(i.id))
+        .map((i) => (kept.includes(i.id) ? { ...i, checked: false } : i)),
+    )
+    load()
+  }
+
   function clearTicked(ticked: Row[]) {
+    if (stoppedOffline(kind.clear)) return
     const ids = ticked.map((i) => i.id)
     removeWithUndo(
       ids,
@@ -187,8 +196,23 @@ export function ListScreen({ userId, householdId, kind, known = [], onChanged = 
   }
 
   const rows: Row[] = [
-    ...(items ?? []),
-    ...waiting.map((w) => ({ id: w.clientId, name: w.name, quantity: w.quantity, note: w.note, addedBy: 'you', checked: false, waiting: true, problem: w.problem })),
+    ...(items ?? []).map((i) => ({
+      ...i,
+      ...(saving?.id === i.id && saving),
+      checked: ticks.get(i.id) ?? i.checked,
+      unsent: ticks.has(i.id),
+    })),
+    ...waiting.map((w) => ({
+      id: w.clientId,
+      name: w.name,
+      quantity: w.quantity,
+      note: w.note,
+      addedBy: 'you',
+      checked: !w.problem && (ticks.get(w.clientId) ?? false),
+      waiting: true,
+      unsent: true,
+      problem: w.problem,
+    })),
   ]
   const visible = rows.filter((i) => !hidden.has(i.id) && !wasRemoved(i.id, hidden))
   const toGet = visible.filter((i) => !i.checked)
@@ -198,6 +222,8 @@ export function ListScreen({ userId, householdId, kind, known = [], onChanged = 
   const moves = items || visible.length > 0
     ? visible.map((i) => `${rowKey(i.id)}${i.checked ? ' ticked' : ''}`).join()
     : 'loading'
+
+  const details = (item: Row) => [item.quantity, !item.waiting && `${kind.by} ${item.addedBy}`].filter(Boolean).join(', ')
 
   const list = (name: string, entries: Row[]) => (
     <Card name={name}>
@@ -229,38 +255,39 @@ export function ListScreen({ userId, householdId, kind, known = [], onChanged = 
       ) : (
         <li key={rowKey(item.id)} data-motion={rowKey(item.id)} className={item.checked ? 'row done' : 'row'}>
           <label className="tick grow">
-            <input type="checkbox" checked={item.checked} disabled={item.waiting} onChange={() => toggle(item)} />
+            <input type="checkbox" checked={item.checked} disabled={item.problem !== undefined} onChange={() => setTick(owner, listName, item.id, !item.checked)} />
             <span>
               <span className="name">{item.name}</span>
               {item.note && <small className="note">{item.note}</small>}
               {item.problem ? (
                 <small className="refused">Not added. {item.problem}</small>
-              ) : item.waiting ? (
-                <small>
-                  {item.quantity && `${item.quantity}, `}
-                  <span className="waiting">waiting to send</span>
-                </small>
               ) : (
-                <small>{[item.quantity, `${kind.by} ${item.addedBy}`].filter(Boolean).join(', ')}</small>
+                <small>
+                  {details(item)}
+                  {(item.unsent || saving?.id === item.id) && (
+                    <span className="waiting">
+                      {details(item) && ', '}
+                      {saving?.id === item.id ? 'saving…' : 'waiting to send'}
+                    </span>
+                  )}
+                </small>
               )}
             </span>
           </label>
           <button
             className="edit-button"
             aria-label={`Edit ${item.name}`}
-            disabled={item.waiting}
-            onClick={() => setEdit({ was: item, name: item.name, quantity: item.quantity ?? '', note: item.note ?? '' })}
+            disabled={item.waiting || saving !== null}
+            onClick={() => {
+              if (!stoppedOffline('Editing')) setEdit({ was: item, name: item.name, quantity: item.quantity ?? '', note: item.note ?? '' })
+            }}
           >
             <PencilIcon />
           </button>
           <button
             className="remove"
             aria-label={`Remove ${item.name}`}
-            onClick={() =>
-              removeWithUndo(item.id, item.name, () =>
-                item.waiting ? removeWaiting(listName, item.id) : change(`${url}/${item.id}`, 'DELETE'),
-              )
-            }
+            onClick={() => remove(item)}
           >
             <CloseIcon />
           </button>

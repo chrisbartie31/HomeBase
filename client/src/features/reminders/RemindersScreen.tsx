@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, message } from '../../api/client'
+import { api, message, unreachable } from '../../api/client'
 import { useLive } from '../../api/live'
 import { readSaved, saver } from '../../api/saved'
 import { Card, MotionList } from '../../components/MotionList'
@@ -34,7 +34,8 @@ export function RemindersScreen({ myId }: { myId: string }) {
         setMembers(household.members)
         setError('')
       },
-      (e) => setError(message(e)),
+      // With a saved copy on screen there is nothing to worry anyone about.
+      (e) => setError(unreachable(e) && readSaved('reminders') ? '' : message(e)),
     )
   }, [])
 

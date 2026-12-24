@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, message } from './api/client'
-import { clearWaiting, useSendWaiting } from './api/outbox'
+import { useKeepLists } from './api/lists'
+import { clearWaiting, countUnsent, useSendWaiting } from './api/outbox'
 import { clearSaved, readSaved, saver } from './api/saved'
 import { MotionScreen } from './components/MotionScreen'
+import { SyncStatus } from './components/SyncStatus'
 import { TabBar, type Tab } from './components/TabBar'
 import { UndoToast } from './components/UndoToast'
 import { useKeyboardInset } from './components/viewport'
@@ -18,6 +20,7 @@ import { ShoppingScreen } from './features/shopping/ShoppingScreen'
 import { ThailandScreen } from './features/thailand/ThailandScreen'
 
 const WAKE_LIMIT_MS = 90_000
+const RETRY_MS = 15_000
 
 function Splash() {
   return (
@@ -81,6 +84,8 @@ export default function App() {
           setState((current) =>
             current.kind === 'signedIn' ? { ...current, stale: 'offline' } : { kind: 'failed', error: message(e) },
           )
+          // The saved lists are showing, so carry on asking quietly.
+          if (readSaved('me')) setTimeout(load, RETRY_MS)
         },
       )
     }
@@ -94,7 +99,7 @@ export default function App() {
   useEffect(refresh, [refresh])
 
   const me = state.kind === 'signedIn' ? state.me : undefined
-  useSendWaiting(me?.id, me?.household?.id)
+  useSendWaiting(me?.id, me?.household?.id, refresh)
 
   // An invite link opened in a tab that already has HomeBase does not reload the page.
   useEffect(() => {
@@ -105,6 +110,7 @@ export default function App() {
 
   // Once the server says they are in a household, an invite has nothing left to do.
   const settled = state.kind === 'signedIn' && !state.stale && state.me.household !== null
+  useKeepLists(settled)
   useEffect(() => {
     if (!settled || !invite) return
     forgetInvite()
@@ -118,7 +124,11 @@ export default function App() {
       if (document.visibilityState === 'visible') refresh()
     }
     document.addEventListener('visibilitychange', again)
-    return () => document.removeEventListener('visibilitychange', again)
+    window.addEventListener('online', again)
+    return () => {
+      document.removeEventListener('visibilitychange', again)
+      window.removeEventListener('online', again)
+    }
   }, [offline, refresh])
 
   useEffect(() => {
@@ -130,10 +140,12 @@ export default function App() {
   }, [])
 
   async function signOut() {
+    const unsent = me?.household ? countUnsent({ userId: me.id, householdId: me.household.id }) : 0
+    if (unsent > 0 && !confirm('Some changes have not been sent yet. If you sign out now, they will be lost.')) return
     await turnOff().catch(() => {})
     await api('/api/auth/logout', 'POST').catch(() => {})
     clearSaved()
-    clearWaiting()
+    if (me) clearWaiting(me.id)
     setState({ kind: 'loading' })
     setTab('shopping')
     refresh()
@@ -177,20 +189,7 @@ export default function App() {
 
   return (
     <>
-      {home && state.stale && (
-        <p className="sync" role="status">
-          {state.stale === 'updating' ? (
-            'Updating…'
-          ) : (
-            <>
-              Not up to date.{' '}
-              <button className="link" onClick={refresh}>
-                Try again
-              </button>
-            </>
-          )}
-        </p>
-      )}
+      {home && <SyncStatus owner={{ userId: state.me.id, householdId: home.id }} stale={state.stale} onRetry={refresh} />}
       <MotionScreen screen={whole?.name ?? tab} whole={whole !== undefined}>
         {whole?.view}
         {home && tab === 'shopping' && <ShoppingScreen userId={state.me.id} householdId={home.id} />}

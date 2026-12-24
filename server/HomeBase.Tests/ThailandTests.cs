@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 namespace HomeBase.Tests;
 
 public record ThailandDto(Guid Id, string Name, string? Quantity, string? Note, string AddedBy, bool Checked);
+public record AddedDto(Guid Id);
 
 [Collection("app")]
 public class ThailandTests(AppFixture fixture)
@@ -173,6 +174,52 @@ public class ThailandTests(AppFixture fixture)
         Assert.Equal(HttpStatusCode.Forbidden, elsewhere.StatusCode);
         Assert.Equal("Red tin", Assert.Single(await List(mom)).Note);
         Assert.Empty(await List(neighbour));
+    }
+
+    [Fact]
+    public async Task An_item_added_without_signal_can_be_ticked_even_if_the_first_reply_was_lost()
+    {
+        var mom = await Owner("Mom");
+        var add = new { name = "Balm", clientId = Guid.NewGuid() };
+
+        var first = await (await mom.PostAsJsonAsync(Url, add)).Content.ReadFromJsonAsync<AddedDto>();
+        var again = await (await mom.PostAsJsonAsync(Url, add)).Content.ReadFromJsonAsync<AddedDto>();
+
+        Assert.Equal(first!.Id, again!.Id);
+        await Change(mom, again.Id, new { @checked = true });
+        Assert.True(Assert.Single(await List(mom)).Checked);
+    }
+
+    [Fact]
+    public async Task A_tick_sent_twice_keeps_what_others_changed()
+    {
+        var mom = await Owner("Mom");
+        var balm = await Add(mom, "Balm", "3", "Red tin");
+        await Change(mom, balm.Id, new { name = "Tiger balm", quantity = "5", note = "Green tin" });
+
+        await Change(mom, balm.Id, new { @checked = true });
+        await Change(mom, balm.Id, new { @checked = true });
+
+        Assert.Equal(new ThailandDto(balm.Id, "Tiger balm", "5", "Green tin", "Mom", true), Assert.Single(await List(mom)));
+    }
+
+    [Fact]
+    public async Task A_tick_that_waited_is_only_taken_from_the_person_and_household_it_was_made_in()
+    {
+        var mom = await Owner("Mom");
+        var neighbour = await Owner("Neighbour");
+        var theirs = await neighbour.GetFromJsonAsync<ProfileDto>("/api/me");
+        var mine = await mom.GetFromJsonAsync<ProfileDto>("/api/me");
+        var balm = await Add(mom, "Balm");
+        Task<HttpResponseMessage> Tick(Guid userId, Guid householdId) =>
+            mom.PatchAsJsonAsync($"{Url}/{balm.Id}", new { @checked = true, userId, householdId });
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Tick(theirs!.Id, mine!.Household.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Tick(mine.Id, theirs.Household.Id)).StatusCode);
+        Assert.False(Assert.Single(await List(mom)).Checked);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Tick(mine.Id, mine.Household.Id)).StatusCode);
+        Assert.True(Assert.Single(await List(mom)).Checked);
     }
 
     [Fact]

@@ -10,7 +10,7 @@ const shopping: ListKind = {
   got: 'In the trolley',
   clear: 'Clear trolley',
   clearPath: 'clear-trolley',
-  clearFailed: 'Could not clear the trolley, so the items are back. Try again.',
+  clearFailed: 'Could not clear the trolley, so the items are back. Check your connection and try again.',
   by: 'added by',
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, message } from '../../api/client'
+import { api, message, unreachable } from '../../api/client'
 import { useLive } from '../../api/live'
 import { readSaved, saver } from '../../api/saved'
 import { WhatsAppIcon } from '../../components/Icons'
@@ -30,7 +30,8 @@ export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
         setHousehold(result)
         setError('')
       },
-      (e) => setError(message(e)),
+      // With a saved copy on screen there is nothing to worry anyone about.
+      (e) => setError(unreachable(e) && readSaved('household') ? '' : message(e)),
     )
   }, [])
 
