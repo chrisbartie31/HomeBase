@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { hold, useHold } from '../../api/busy'
 import { ApiError, isOffline, message, unreachable } from '../../api/client'
 import { changer, type Item } from '../../api/lists'
 import { deletePhoto, sendPhoto, usePhoto } from '../../api/photos'
@@ -28,6 +29,7 @@ type ViewerProps = { id: string; name: string; onClose: () => void; onRemove: ()
 function Viewer({ id, name, onClose, onRemove }: ViewerProps) {
   const url = usePhoto(id)
   const close = useRef<HTMLButtonElement>(null)
+  useHold(true)
   useEffect(() => {
     const before = document.activeElement
     close.current?.focus()
@@ -81,6 +83,8 @@ export function Photos({ item }: { item: Item }) {
 
     const files = chosen.slice(0, left)
     setSending((n) => n + files.length)
+    // Until the last one is there, also if another tab is opened meanwhile.
+    const release = hold()
     for (const file of files) {
       try {
         const small = await shrink(file).catch(() => {
@@ -96,6 +100,7 @@ export function Photos({ item }: { item: Item }) {
         setSending((n) => n - 1)
       }
     }
+    release()
   }
 
   async function remove(id: string) {

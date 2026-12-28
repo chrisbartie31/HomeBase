@@ -7,25 +7,53 @@ const PHOTOS = 'homebase-photos'
 // A sign-in or holding page must never be saved as part of the app, or it could not open offline.
 const isFile = (response) => response.ok && !(response.headers.get('content-type') ?? '').includes('html')
 
-async function saveShell() {
+// Long enough for the server to wake up, and for a slow connection to bring the files.
+const PAGE_MS = 60_000
+const FILES_MS = 150_000
+
+let saving
+
+/** Saves the newest version. Resolves to its files, or rejects and leaves the saved copy as it was. */
+function saveShell() {
+  // Opening the app and asking for a new version often come together. One download does for both.
+  saving ??= download().finally(() => (saving = undefined))
+  return saving
+}
+
+async function download() {
   const cache = await caches.open(CACHE)
-  const page = await fetch('/', { cache: 'reload' })
-  if (!page.ok) return
+  const page = await fetch('/', { cache: 'reload', signal: AbortSignal.timeout(PAGE_MS) })
+  // A browser refuses to open the app from a redirected answer.
+  if (!page.ok || page.redirected) throw new Error('Not the app')
   const html = await page.clone().text()
-  // A holding page from the host must never replace the app.
-  if (!html.includes('id="root"')) return
   const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1])
+  // A sign-in or holding page must never replace the app.
+  if (!html.includes('id="root"') || !files.some((file) => file.endsWith('.js'))) throw new Error('Not the app')
   // Only new files are downloaded, and the page is saved after them so it never points at a missing one.
   await Promise.all(
     files.map(async (file) => {
       if (await cache.match(file)) return
-      const response = await fetch(file)
+      const response = await fetch(file, { signal: AbortSignal.timeout(FILES_MS) })
       if (!isFile(response)) throw new Error('Not the app')
       await cache.put(file, response)
     }),
   )
   await cache.put('/', page)
+  // Files of older versions stay, because a page that is still open may need them.
+  return files
 }
+
+// The app asks whether there is a newer version, see api/version.ts.
+self.addEventListener('message', (event) => {
+  if (!event.data?.check) return
+  const [port] = event.ports
+  event.waitUntil(
+    saveShell().then(
+      (files) => port.postMessage({ files }),
+      () => port.postMessage({}),
+    ),
+  )
+})
 
 self.addEventListener('install', (event) => {
   event.waitUntil(saveShell().catch(() => {}).then(() => self.skipWaiting()))

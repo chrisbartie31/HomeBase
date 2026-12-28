@@ -64,6 +64,9 @@ export function clearSaved() {
   listeners.forEach((listener) => listener())
 }
 
+/** False while something is only in memory, because the phone would not store it. */
+export const savedIsKept = () => unsaved.size === 0
+
 export const watchSaved = (listener: () => void) => {
   listeners.add(listener)
   return () => {

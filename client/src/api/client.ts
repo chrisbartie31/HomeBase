@@ -1,3 +1,5 @@
+import { hold } from './busy'
+
 const TIMEOUT_MS = 60_000
 const NO_ANSWER = 'Cannot reach HomeBase. Check your connection.'
 
@@ -47,15 +49,25 @@ export async function api<T = void>(
   path: string,
   method = 'GET',
   body?: unknown,
-  // Long enough for the free server to wake up.
-  signal = AbortSignal.timeout(TIMEOUT_MS),
+  /** It is kept on the phone and sent again until it arrives, so a reload may cut it short. */
+  resent = false,
 ): Promise<T> {
+  const release = method === 'GET' || resent ? undefined : hold()
+  try {
+    return await ask<T>(path, method, body)
+  } finally {
+    release?.()
+  }
+}
+
+async function ask<T>(path: string, method: string, body: unknown): Promise<T> {
   let response: Response
   let result: unknown
   try {
     response = await fetch(path, {
       method,
-      signal,
+      // Long enough for the free server to wake up.
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: {
         'X-HomeBase': '1',
         ...(body ? { 'Content-Type': body instanceof Blob ? body.type : 'application/json' } : {}),

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useHold } from '../../api/busy'
 import { api, message, unreachable } from '../../api/client'
 import { useLive } from '../../api/live'
 import { readSaved, saver } from '../../api/saved'
@@ -21,6 +22,8 @@ export function FamilyScreen({ onSignOut }: { onSignOut: () => void }) {
   const [household, setHousehold] = useState(() => readSaved<Household>('household'))
   const [error, setError] = useState('')
   const [reset, setReset] = useState<ResetCode>()
+  // The code is shown only once.
+  useHold(reset !== undefined)
 
   const load = useCallback(() => {
     const keep = saver('household')

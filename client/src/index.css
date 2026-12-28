@@ -278,6 +278,12 @@ input[type='date'], input[type='time'] { appearance: none; min-width: 0; }
 .toast.failure span { padding: 0.75rem 0; white-space: normal; }
 .toast button { flex: none; min-width: 3.5rem; min-height: 2.75rem; border: 0; background: none; color: var(--toast-action); font-weight: 700; }
 
+/* A new version is ready. In the same place as the Undo message, never together with it. */
+.toast.update { gap: 0; padding: 0; }
+.toast.update button { min-width: 3rem; min-height: 3rem; display: grid; place-items: center; padding: 0; color: inherit; }
+.toast.update .go { flex: 1; display: block; padding: 0.5rem 0 0.5rem 1rem; text-align: left; font-weight: 400; }
+.toast.update strong { color: var(--toast-action); }
+
 /* Bigger touch area than the small round button you see */
 .circle { position: relative; }
 .circle:active { background: var(--accent); }

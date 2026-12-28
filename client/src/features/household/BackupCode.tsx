@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useHold } from '../../api/busy'
 import { api, message } from '../../api/client'
 
 export type BackupStatus = { createdAt: string; usedAt: string | null } | null
@@ -12,6 +13,9 @@ export function BackupCode({ status, onMade }: { status: BackupStatus; onMade: (
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // The code is shown only once.
+  useHold(asking || code !== '')
 
   const ready = status && !status.usedAt
 

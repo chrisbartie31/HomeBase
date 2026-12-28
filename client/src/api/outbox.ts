@@ -3,9 +3,10 @@
 // iPhone web apps cannot do this in the background, so it happens while the app is open.
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { isRemoving } from '../components/undo'
+import { hold } from './busy'
 import { api, ApiError, isOffline } from './client'
 import { changer, LISTS, loadList, type Item, type ListName } from './lists'
-import { readSaved } from './saved'
+import { readSaved, savedIsKept, watchSaved } from './saved'
 
 /** Who did it. It is only ever sent as this person, into this household. */
 export type Owner = { userId: string; householdId: string }
@@ -47,7 +48,8 @@ const unsaved = new Map<string, string>()
 let sending = false
 let latest = Promise.resolve(false)
 let inFlight = ''
-const cancelled = new Set<string>()
+/** Removed while on its way to the server. A reload has to wait until it is taken off there too. */
+const cancelled = new Map<string, () => void>()
 /** clientId to the id the server gave it, for this run of the app. */
 const sentIds = new Map<string, string>()
 const listeners = new Set<() => void>()
@@ -124,13 +126,14 @@ export async function removeWaiting(list: ListName, clientId: string) {
   const id = sentIds.get(clientId)
   // It was sent while the Undo button was showing, so take it off the server's list.
   if (id) return api(`/api/${list}/${id}`, 'DELETE')
-  if (inFlight === clientId) cancelled.add(clientId)
+  if (inFlight === clientId && !cancelled.has(clientId)) cancelled.set(clientId, hold())
   store(TICKS, readTicks().filter((t) => t.id !== clientId))
   drop(list, clientId)
 }
 
 /** Forgets what this person has not sent. Someone else whose session ran out on this phone keeps theirs. */
 export function clearWaiting(userId: string) {
+  cancelled.forEach((release) => release())
   cancelled.clear()
   sentIds.clear()
   LISTS.forEach((list) => write(list, read(list).filter((w) => w.userId !== userId)))
@@ -156,6 +159,7 @@ async function sendAdd(list: ListName, { clientId, name, quantity, note, userId,
       `/api/${list}`,
       'POST',
       { name, quantity, note, clientId, userId, householdId },
+      true,
     )
     // Anything else is not our server talking.
     if (!reply?.id && !reply?.received) return
@@ -178,6 +182,8 @@ async function sendAdd(list: ListName, { clientId, name, quantity, note, userId,
     return e
   } finally {
     inFlight = ''
+    cancelled.get(clientId)?.()
+    cancelled.delete(clientId)
   }
 }
 
@@ -189,7 +195,7 @@ async function sendTick(tick: Tick) {
   const change = changer(list)
   try {
     // Only the tick, so what others changed about the item stays.
-    await api(`/api/${list}/${id}`, 'PATCH', { checked, userId, householdId })
+    await api(`/api/${list}/${id}`, 'PATCH', { checked, userId, householdId }, true)
     change((items) => items.map((i) => (i.id === id ? { ...i, checked } : i)))
     // It may have been tapped again meanwhile. Then the newer one still has to go.
     if (readTicks().find(same(tick))?.checked === checked) dropTick(tick)
@@ -269,6 +275,14 @@ const subscribe = (listener: () => void) => {
     listeners.delete(listener)
   }
 }
+
+const watchKept = (listener: () => void) => {
+  const stops = [subscribe(listener), watchSaved(listener)]
+  return () => stops.forEach((stop) => stop())
+}
+
+/** False while something would be lost by closing the app, because the phone would not store it. */
+export const useAllKept = () => useSyncExternalStore(watchKept, () => unsaved.size === 0 && savedIsKept())
 
 /** Items added on this phone that the server does not have yet. */
 export function useWaiting({ userId, householdId }: Owner, list: ListName) {

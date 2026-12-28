@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useHold } from '../../api/busy'
 import { api, message } from '../../api/client'
 import { dateField, quickTimes, timeField } from './when'
 
@@ -31,6 +32,8 @@ export function ReminderForm({ members, myId, reminder, onClose }: Props) {
   const [chosen, setChosen] = useState<string[]>(reminder?.assigneeIds ?? [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useHold(true)
 
   // Keeps the one-tap times current while the form is open, also after the phone was locked.
   useEffect(() => {

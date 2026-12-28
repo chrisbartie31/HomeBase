@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useHold } from '../../api/busy'
 import { api, ApiError, isOffline, message, unreachable } from '../../api/client'
 import { changer, loadList, useList, type Item, type ListName } from '../../api/lists'
 import { useLive } from '../../api/live'
@@ -76,6 +77,9 @@ export function ListScreen({ userId, householdId, kind, known = [], onChanged = 
   const [edit, setEdit] = useState<{ was: Item; name: string; quantity: string; note: string } | null>(null)
   // An edit on its way to the server.
   const [saving, setSaving] = useState<Pick<Item, 'id' | 'name' | 'quantity' | 'note'> | null>(null)
+  // Someone is in the add bar, so the keyboard is up.
+  const [adding, setAdding] = useState(false)
+  useHold(adding || edit !== null || Boolean(name || quantity || note))
   const dock = useDockHeight()
   const { hidden } = useRemovals()
   const owner = { userId, householdId }
@@ -355,7 +359,12 @@ export function ListScreen({ userId, householdId, kind, known = [], onChanged = 
             </ul>
           )}
         </Pop>
-        <form className={noteHint ? 'add with-note' : 'add'} onSubmit={submit}>
+        <form
+          className={noteHint ? 'add with-note' : 'add'}
+          onSubmit={submit}
+          onFocus={() => setAdding(true)}
+          onBlur={() => setAdding(false)}
+        >
           <input aria-label="Item" placeholder="Add an item" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
           <input aria-label="Quantity" placeholder="Qty" className="qty" value={quantity} maxLength={50} onChange={(e) => setQuantity(e.target.value)} />
           {noteHint && (

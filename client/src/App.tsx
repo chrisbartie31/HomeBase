@@ -8,6 +8,7 @@ import { MotionScreen } from './components/MotionScreen'
 import { SyncStatus } from './components/SyncStatus'
 import { TabBar, type Tab } from './components/TabBar'
 import { UndoToast } from './components/UndoToast'
+import { UpdateMessage } from './components/UpdateMessage'
 import { useKeyboardInset } from './components/viewport'
 import { AuthScreen } from './features/auth/AuthScreen'
 import { FamilyScreen } from './features/household/FamilyScreen'
@@ -52,12 +53,43 @@ function firstState(): State {
   return me ? { kind: 'signedIn', me, stale: 'updating' } : { kind: 'loading' }
 }
 
+// Which tab to come back to after an update. Only for this one reload.
+const TAB = 'homebase-tab'
+const TABS: Tab[] = ['shopping', 'thailand', 'reminders', 'family']
+
+function firstTab(): Tab {
+  try {
+    const last = sessionStorage.getItem(TAB)
+    const tab = TABS.find((t) => t === last)
+    if (tab) return tab
+  } catch {
+    // Then it opens on the usual one.
+  }
+  // A tapped notification says which screen to open.
+  return new URLSearchParams(location.search).get('tab') === 'reminders' ? 'reminders' : 'shopping'
+}
+
+function forgetTab() {
+  try {
+    sessionStorage.removeItem(TAB)
+  } catch {
+    // Nothing could have been saved.
+  }
+}
+
+function update(tab: Tab) {
+  try {
+    sessionStorage.setItem(TAB, tab)
+  } catch {
+    // The update matters more than the tab.
+  }
+  location.reload()
+}
+
 export default function App() {
   const [state, setState] = useState<State>(firstState)
-  // A tapped notification says which screen to open.
-  const [tab, setTab] = useState<Tab>(() =>
-    new URLSearchParams(location.search).get('tab') === 'reminders' ? 'reminders' : 'shopping',
-  )
+  const [tab, setTab] = useState<Tab>(firstTab)
+  useEffect(forgetTab, [])
   const [showInstall, setShowInstall] = useState(needsInstall)
   const [invite, setInvite] = useState(takeInvite)
 
@@ -206,6 +238,7 @@ export default function App() {
       {home && (
         <>
           <UndoToast />
+          <UpdateMessage onUpdate={() => update(tab)} />
           <TabBar current={tab} onChange={setTab} />
         </>
       )}
